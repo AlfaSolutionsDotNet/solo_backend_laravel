@@ -1,6 +1,8 @@
 <?php
 
 return [
+    // Public upload URL, including any deployment prefix.
+    'public_upload_base_url' => env('PUBLIC_UPLOAD_BASE_URL', rtrim(env('APP_URL', ''), '/') . '/storage'),
 
     /*
     |--------------------------------------------------------------------------

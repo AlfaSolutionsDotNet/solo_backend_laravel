@@ -187,7 +187,8 @@ class GlobalFunction extends Model
         // Remove the base URLs from the given URL to get the file paths
         $fileNameAWS = str_replace($baseURLAWS, '', $url);
         $fileNameDO = str_replace($baseURLDO, '', $fileNameAWS);
-        $fileNameLocal = str_replace($baseURLLocal, '', $url);
+        $publicUploadBase = rtrim(config('filesystems.public_upload_base_url'), '/') . '/';
+        $fileNameLocal = str_replace([$baseURLLocal, $publicUploadBase], '', $url);
 
         // Check and delete the file from local storage
         if (Storage::disk('local')->exists('public/' . $fileNameLocal)) {
@@ -223,7 +224,7 @@ class GlobalFunction extends Model
         ];
 
         $storageDisk = $storageConfig[$storageType]['disk'] ?? 'public';
-        $baseUrl = $storageConfig[$storageType]['base_url'] ?? (rtrim(env('APP_URL', ''), '/') . '/storage/');
+        $baseUrl = $storageConfig[$storageType]['base_url'] ?? config('filesystems.public_upload_base_url');
         $baseUrl = rtrim($baseUrl, '/') . '/';
 
         $fileName = time() . '_' . env('APP_NAME') . '_' . str_replace(" ", "_", $file->getClientOriginalName());
