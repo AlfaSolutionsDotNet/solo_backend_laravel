@@ -19,8 +19,10 @@ use App\Models\RoomUser;
 use App\Models\SavedNotification;
 use App\Models\Story;
 use App\Models\User;
+use App\Services\LoginIdentity;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Validator;
 
 class UserController extends Controller
@@ -555,81 +557,106 @@ class UserController extends Controller
         ]);
     }
 
-    public function addUser(Request $request)
+    public function addUser(Request $request, LoginIdentity $loginIdentity)
     {
         $validator = Validator::make($request->all(), [
-            'identity' => 'required',
-            'login_type' => 'required',
-            'device_type' => 'required',
-            'device_token' => 'required',
-            'dob'           => 'nullable|date',
-            'account_type'  => 'nullable|in:personal,business',
+            'identity' => 'required|string|max:255',
+            'login_type' => 'required|in:0,1,2',
+            'provider_token' => 'nullable|string|max:8192',
+            'google_id_token' => 'nullable|string|max:8192',
+            'device_type' => 'required|in:0,1',
+            'device_token' => 'required|string|max:255',
+            'full_name' => 'nullable|string|max:255',
+            'username' => 'nullable|string|max:255|regex:/^\S+$/u',
+            'dob' => 'nullable|date|before_or_equal:today',
+            'account_type' => 'nullable|in:personal,business',
+            'lookup_only' => 'sometimes|boolean',
         ]);
-
         if ($validator->fails()) {
-            $messages = $validator->errors()->all();
-            $msg = $messages[0];
-            return response()->json(['status' => false, 'message' => $msg]);
+            return response()->json(['status' => false, 'message' => $validator->errors()->first()], 422);
         }
 
-        // Social identities are accepted only after verifying Google's signed ID token.
-        if ((string) $request->login_type === '0') {
-            $clientIds = config('services.google_sign_in.client_ids', []);
-            $token = $request->input('google_id_token');
-            if (!$token || empty($clientIds)) {
-                return response()->json(['status' => false, 'message' => 'Google sign-in is unavailable or could not be verified.'], 401);
-            }
-            try {
-                $client = new \Google\Client();
-                // The library verifies signature, issuer and expiry; enforce the audience below.
-                $claims = $client->verifyIdToken($token);
-            } catch (\Throwable $exception) {
-                $claims = false;
-            }
-            if (!is_array($claims) || empty($claims['aud']) ||
-                !in_array($claims['aud'], $clientIds, true) ||
-                empty($claims['sub']) || empty($claims['email']) ||
-                empty($claims['exp']) || !is_numeric($claims['exp']) || $claims['exp'] <= time() ||
-                ($claims['email_verified'] ?? false) !== true ||
-                strcasecmp(trim($claims['email']), trim($request->identity)) !== 0) {
-                return response()->json(['status' => false, 'message' => 'Google sign-in could not be verified.'], 401);
-            }
-            $request->merge(['identity' => $claims['email']]);
+        $type = (int) $request->login_type;
+        $proof = $loginIdentity->verify($type, $request->input('provider_token')
+            ?? ($type === 0 ? $request->input('google_id_token') : null) ?? '');
+        $requestedIdentity = trim($request->identity);
+        if ($proof === null || !hash_equals($proof['identity'], $type === 1
+            ? $requestedIdentity : strtolower($requestedIdentity))) {
+            return response()->json(['status' => false, 'message' => 'Sign-in could not be verified. Please try again.'], 401);
         }
 
-        $user = User::where('identity', $request->identity)->first();
-
-        if ($user && (int) $user->login_type === 0 && (string) $request->login_type !== '0') {
-            return response()->json(['status' => false, 'message' => 'Please sign in with Google.'], 401);
+        $identity = $proof['identity'];
+        $profile = $request->only('full_name', 'username', 'dob', 'account_type');
+        $keepPending = $type === 2 && !$proof['verified'];
+        $pendingKey = $type === 2
+            ? 'pending-email-signup:'.hash('sha256', $proof['subject'].'|'.$identity)
+            : null;
+        if ($keepPending && !$request->filled(['full_name', 'username', 'dob', 'account_type'])) {
+            return response()->json(['status' => false, 'message' => 'Verify your email before signing in.'], 403);
         }
 
-        if ($user) {
+        return Cache::lock('solo-account-registration', 10)->block(5, function () use (
+            $request, $type, $identity, $profile, $keepPending, $pendingKey
+        ) {
+            $query = User::query();
+            if ($type === 1) {
+                $query->where('identity', $identity);
+            } else {
+                $query->whereRaw('LOWER(identity) = ?', [$identity]);
+            }
+            $user = $query->first();
+
+            if ($user && ((int) $user->login_type !== $type
+                || ($type === 1 && !hash_equals($user->identity, $identity)))) {
+                $provider = [0 => 'Google', 1 => 'Apple', 2 => 'email'][(int) $user->login_type] ?? 'your original sign-in method';
+                return response()->json(['status' => false, 'message' => 'Please sign in with '.$provider.'.'], 409);
+            }
+
+            if ($keepPending) {
+                if (!$user && User::where('username', $profile['username'])->exists()) {
+                    return response()->json(['status' => false, 'message' => 'That username is already taken.'], 409);
+                }
+                Cache::put($pendingKey, $profile, now()->addDays(7));
+                return response()->json(['status' => true]);
+            }
+
+            if (!$user) {
+                if ($request->boolean('lookup_only')) {
+                    return response()->json(['status' => true, 'data' => null]);
+                }
+                if ($pendingKey !== null && !$request->filled('full_name')) {
+                    $profile = Cache::get($pendingKey, []);
+                }
+                if (empty($profile['full_name']) || empty($profile['username'])
+                    || empty($profile['dob']) || empty($profile['account_type'])) {
+                    return response()->json(['status' => false, 'message' => 'Choose Create account to finish setting up your profile.'], 422);
+                }
+                if (User::where('username', $profile['username'])->exists()) {
+                    return response()->json(['status' => false, 'message' => 'That username is already taken. Choose Create account to update it.'], 409);
+                }
+
+                $user = new User();
+                $user->identity = $identity;
+                $user->login_type = $type;
+                $user->full_name = $profile['full_name'];
+                $user->username = $profile['username'];
+                $user->dob = $profile['dob'];
+                $user->account_type = $profile['account_type'];
+            }
+
             $user->device_type = (int) $request->device_type;
-            $user->device_token = $request->device_token;
+            if ($request->device_token !== 'unavailable' || !$user->exists) {
+                $user->device_token = $request->device_token;
+            }
             $user->save();
-            return response()->json([
-                'status' => false,
-                'message' => 'User is already exist',
-                'data' => $user,
-            ]);
-        } else {
-            $user = new User();
-            $user->identity = $request->identity;
-            $user->full_name = $request->full_name;
-            $user->dob = $request->dob;
-            $user->account_type = $request->account_type;
-            $user->login_type = (int) $request->login_type;
-            $user->device_type = (int) $request->device_type;
-            $user->device_token = $request->device_token;
-            $user->save();
-            $user = User::where('id', $user->id)->first();
-            return response()->json([
-                'status' => true,
-                'message' => 'User Added succesfully',
-                'data' => $user,
-            ]);
-        }
+            if ($pendingKey !== null) {
+                Cache::forget($pendingKey);
+            }
+
+            return response()->json(['status' => true, 'data' => $user->refresh()]);
+        });
     }
+
     public function checkUser(Request $request)
     {
         $validator = Validator::make($request->all(), [

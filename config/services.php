@@ -14,8 +14,19 @@ return [
     |
     */
 
+    'apple_sign_in' => [
+        'client_id' => env('APPLE_SIGN_IN_CLIENT_ID', 'com.service.solo'),
+    ],
+
+    'firebase_auth' => [
+        'project_id' => env('FIREBASE_AUTH_PROJECT_ID', 'solo-e8462'),
+    ],
+
     'google_sign_in' => [
-        'client_ids' => array_values(array_filter(array_map('trim', explode(',', env('GOOGLE_SIGN_IN_CLIENT_IDS', ''))))),
+        'client_ids' => array_values(array_filter(array_map('trim', explode(
+            ',',
+            env('GOOGLE_SIGN_IN_CLIENT_IDS') ?: '650819962320-vl1oqofed5ratv7bjb3ieorhpih12996.apps.googleusercontent.com'
+        )))),
     ],
 
     'csc' => [
