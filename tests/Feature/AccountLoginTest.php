@@ -265,6 +265,30 @@ class AccountLoginTest extends TestCase
         $this->assertDatabaseCount('users', 2);
     }
 
+    public function test_missing_apple_email_hash_migration_does_not_break_sign_in(): void
+    {
+        $migration = require database_path('migrations/2026_12_04_000000_add_apple_email_hash_to_users.php');
+        $migration->down();
+
+        $email = 'existing@example.com';
+        $apple = $this->appleToken('apple-subject', $email);
+        $this->submit(1, 'apple-subject', $apple, $this->profile())->assertOk()
+            ->assertJsonPath('data.id', 1);
+        $this->submit(1, 'apple-subject', $apple, ['lookup_only' => true])->assertOk()
+            ->assertJsonPath('data.id', 1);
+
+        $otherEmail = 'email-account@example.com';
+        $this->submit(2, $otherEmail, $this->emailToken($otherEmail),
+            ['complete_email_profile' => true, 'username' => 'other'] + $this->profile())->assertOk();
+        $this->submit(1, 'other-apple-subject', $this->appleToken('other-apple-subject', $otherEmail),
+            ['lookup_only' => true])->assertStatus(409)
+            ->assertJsonPath('code', 'sign_in_method_mismatch');
+
+        $migration->up();
+        $this->submit(1, 'apple-subject', $apple, ['lookup_only' => true])->assertOk();
+        $this->assertDatabaseHas('users', ['id' => 1, 'apple_email_hash' => hash('sha256', $email)]);
+    }
+
     private function appleToken(string $subject, ?string $email = null, $verified = true): string
     {
         return $this->token([

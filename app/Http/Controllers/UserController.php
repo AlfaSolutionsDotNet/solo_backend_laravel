@@ -23,6 +23,7 @@ use App\Services\LoginIdentity;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
@@ -610,10 +611,13 @@ class UserController extends Controller
                 ], 409);
             }
 
+            // Keep sign-in available while the optional duplicate-check column is being deployed.
+            $email = $type === 1 ? $appleEmail : $identity;
+            $canUseAppleEmailHash = $email !== null && (!$user || $appleEmail !== null)
+                && Schema::hasColumn('users', 'apple_email_hash');
             if (!$user) {
-                $email = $type === 1 ? $appleEmail : $identity;
                 $existingProvider = null;
-                if ($email !== null) {
+                if ($canUseAppleEmailHash) {
                     $existingProvider = User::where('login_type', 1)
                         ->where('apple_email_hash', hash('sha256', $email))->value('login_type');
                 }
@@ -689,7 +693,7 @@ class UserController extends Controller
                 $user->account_type = $profile['account_type'];
             }
 
-            if ($appleEmail !== null) {
+            if ($appleEmail !== null && $canUseAppleEmailHash) {
                 $user->apple_email_hash = hash('sha256', $appleEmail);
             }
             $user->device_type = (int) $request->device_type;
