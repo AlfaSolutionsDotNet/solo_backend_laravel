@@ -39,6 +39,7 @@ class User extends Authenticatable
     protected $hidden = [
         'password',
         'remember_token',
+        'apple_email_hash',
     ];
 
     /**
@@ -49,6 +50,11 @@ class User extends Authenticatable
     protected $casts = [
         'email_verified_at' => 'datetime',
     ];
+
+    public function loginMethodLabel(): string
+    {
+        return ['0' => 'Google', '1' => 'Apple', '2' => 'Email and password'][(string) $this->login_type] ?? 'Unknown';
+    }
 
     public function post()
     {

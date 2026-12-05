@@ -372,12 +372,12 @@ $(document).ready(function () {
             console.log(response.message);
             iziToast.show({
               title: "Error",
-              message: "Something went wrong",
+              message: response.message || "Unable to update this account.",
               color: "red",
               position: toastPosition,
               transitionIn: "fadeInUp",
               transitionOut: "fadeOutDown",
-              timeout: 1000,
+              timeout: 4000,
               animateInside: false,
               iconUrl: `${domainUrl}asset/img/x.svg`,
             });

@@ -38,6 +38,7 @@
                                 <th style="width: 100px"> {{ __('userImage') }}</th>
                                 <th> {{ __('fullname') }} </th>
                                 <th> {{ __('username') }} </th>
+                                <th>Sign-in method</th>
                                 <th> {{ __('deviceType') }} </th>
                                 <th> {{ __('moderator') }} </th>
                                 <th style="text-align: right; width: 350px;">{{ __('action') }}</th>

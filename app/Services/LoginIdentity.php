@@ -37,7 +37,14 @@ class LoginIdentity
                     return null;
                 }
 
-                return ['identity' => $claims->sub, 'verified' => true];
+                $email = $claims->email ?? null;
+                $emailVerified = in_array($claims->email_verified ?? null, [true, 'true'], true);
+                return [
+                    'identity' => $claims->sub,
+                    'verified' => true,
+                    'email' => $emailVerified && is_string($email) && filter_var($email, FILTER_VALIDATE_EMAIL)
+                        ? strtolower($email) : null,
+                ];
             }
 
             if ($type !== 2) {

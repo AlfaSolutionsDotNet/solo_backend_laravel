@@ -123,8 +123,14 @@
                             <div class="row">
                                 <div class="col-lg-6 col-md-12">
                                     <div class="form-group">
-                                        <label> {{ __('identity') }}</label>
-                                        <input type="text" name="identity" class="form-control" readonly value="{{ $user->identity }}">
+                                        <label for="loginIdentity">{{ (int) $user->login_type === 1 ? 'Apple account ID' : 'Sign-in email' }}</label>
+                                        <input type="text" id="loginIdentity" class="form-control" readonly value="{{ $user->identity }}">
+                                    </div>
+                                </div>
+                                <div class="col-lg-6 col-md-12">
+                                    <div class="form-group">
+                                        <label for="loginMethod">Sign-in method</label>
+                                        <input type="text" id="loginMethod" class="form-control" readonly value="{{ $user->loginMethodLabel() }}">
                                     </div>
                                 </div>
                                 <div class="col-lg-6 col-md-12">

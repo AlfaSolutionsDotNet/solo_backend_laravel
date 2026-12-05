@@ -24,6 +24,7 @@ use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 
 class UserController extends Controller
 {
@@ -35,49 +36,37 @@ class UserController extends Controller
     public function userListWeb(Request $request)
     {
         $totalData = User::count();
-        $rows = User::orderBy('id', 'DESC')->get();
+        $columns = ['id', 'full_name', 'username', 'identity', 'device_type', 'is_moderator'];
+        $order = $columns[$request->integer('order.0.column')] ?? 'id';
+        $direction = strtolower($request->input('order.0.dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+        $limit = max(1, min(100, $request->integer('length', 10)));
+        $start = max(0, $request->integer('start'));
+        $search = trim((string) $request->input('search.value', ''));
 
-        $result = $rows;
-
-        $columns = [
-            0 => 'id',
-            1 => 'image',
-        ];
-
-        $limit = $request->input('length');
-        $start = $request->input('start');
-        $order = $columns[$request->input('order.0.column')];
-        $dir = $request->input('order.0.dir');
-
-        $totalFiltered = $totalData;
-        if (empty($request->input('search.value'))) {
-            $result = User::offset($start)
-                ->limit($limit)
-                ->orderBy($order, $dir)
-                ->get();
-        } else {
-            $search = $request->input('search.value');
-            $result = User::Where('full_name', 'LIKE', "%{$search}%")->orWhere('username', 'LIKE', "%{$search}%")
-                ->offset($start)
-                ->limit($limit)
-                ->orderBy($order, $dir)
-                ->get();
-            $totalFiltered = User::Where('full_name', 'LIKE', "%{$search}%")->orWhere('username', 'LIKE', "%{$search}%")->count();
+        $query = User::query();
+        if ($search !== '') {
+            $query->where(function ($query) use ($search) {
+                $query->where('full_name', 'like', "%{$search}%")
+                    ->orWhere('username', 'like', "%{$search}%")
+                    ->orWhereRaw("LOWER(identity) LIKE ?", ['%'.strtolower($search).'%']);
+            });
         }
+        $totalFiltered = $query->count();
+        $result = $query->orderBy($order, $direction)->offset($start)->limit($limit)->get();
         $data = [];
         foreach ($result as $item) {
 
             if ($item->is_verified == 2 || $item->is_verified == 3) {
                 $is_verified = '<img src="asset/image/verified.svg" class="verified_icon_top">';
-                $username = $item->full_name . $is_verified;
+                $username = e($item->full_name) . $is_verified;
             } else {
-                $username = $item->full_name;
+                $username = e($item->full_name);
             }
 
             if ($item->profile == null) {
                 $image = '<img src="asset/image/default.png" width="70" height="70" style="object-fit: cover;border-radius: 10px;box-shadow: 0px 10px 10px -8px #acacac;">';
             } else {
-                $image = '<img src="' . $item->profile . '" width="70" height="70" style="object-fit: cover;border-radius: 10px;box-shadow: 0px 10px 10px -8px #acacac;">';
+                $image = '<img src="' . e($item->profile) . '" width="70" height="70" style="object-fit: cover;border-radius: 10px;box-shadow: 0px 10px 10px -8px #acacac;">';
             }
 
             if ($item->device_type == 0) {
@@ -98,13 +87,14 @@ class UserController extends Controller
                 $moderator = '<label class="switch"><input type="checkbox" name="moderator" rel="' . $item->id . '" value="' . $item->is_moderator . '" id="moderator" class="moderator"><span class="slider"></span> </label>';
             }
 
-            $view = '<a href="usersDetail/' . $item->id . '" data-title="' . $item->title . '" class="ms-3 btn btn-info px-4 text-white edit" rel=' . $item->id . ' data-tooltip="View User">' . __('<svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="css-i6dzq1"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg> <span class="ms-2"> View </span>') . '</a>';
+            $view = '<a href="usersDetail/' . $item->id . '" data-title="' . e($item->title) . '" class="ms-3 btn btn-info px-4 text-white edit" rel=' . $item->id . ' data-tooltip="View User">' . __('<svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="css-i6dzq1"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg> <span class="ms-2"> View </span>') . '</a>';
             $action = '<span class="float-right">' . $blockUser . $view . ' </span>';
 
             $data[] = [
                 $image,
                 $username,
-                $item->username,
+                e($item->username),
+                e($item->loginMethodLabel()).'<br><small>'.e($item->identity).'</small>',
                 $device_type,
                 $moderator,
                 $action
@@ -116,8 +106,7 @@ class UserController extends Controller
             'recordsFiltered' => $totalFiltered,
             'data' => $data,
         ];
-        echo json_encode($json_data);
-        exit();
+        return response()->json($json_data);
     }
 
     public function moderatorsList(Request $request)
@@ -158,13 +147,13 @@ class UserController extends Controller
 
         // Preparing the data array
         $data = $result->map(function ($item) {
-            $username = $item->full_name;
+            $username = e($item->full_name);
             if (in_array($item->is_verified, [2, 3])) {
                 $username .= '<img src="asset/image/verified.svg" class="verified_icon_top">';
             }
 
             $image = $item->profile
-                ? '<img src="' . $item->profile . '" width="70" height="70" style="object-fit: cover;border-radius: 10px;box-shadow: 0px 10px 10px -8px #acacac;">'
+                ? '<img src="' . e($item->profile) . '" width="70" height="70" style="object-fit: cover;border-radius: 10px;box-shadow: 0px 10px 10px -8px #acacac;">'
                 : '<img src="asset/image/default.png" width="70" height="70" style="object-fit: cover;border-radius: 10px;box-shadow: 0px 10px 10px -8px #acacac;">';
 
             $device_type = $item->device_type == 0 ? 'Android' : 'iOS';
@@ -178,13 +167,13 @@ class UserController extends Controller
             <span class="slider"></span>
         </label>';
 
-            $view = '<a href="usersDetail/' . $item->id . '" data-title="' . $item->title . '" class="ms-3 btn btn-info px-4 text-white edit" rel=' . $item->id . ' data-tooltip="View User">' . __('<svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="css-i6dzq1"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg> <span class="ms-2"> View </span>') . '</a>';
+            $view = '<a href="usersDetail/' . $item->id . '" data-title="' . e($item->title) . '" class="ms-3 btn btn-info px-4 text-white edit" rel=' . $item->id . ' data-tooltip="View User">' . __('<svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="css-i6dzq1"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg> <span class="ms-2"> View </span>') . '</a>';
             $action = '<span class="float-right">' . $blockUser . $view . ' </span>';
 
             return [
                 $image,
                 $username,
-                $item->username,
+                e($item->username),
                 $device_type,
                 $moderator,
                 $action,
@@ -241,16 +230,16 @@ class UserController extends Controller
 
             if ($item->is_verified == 2 || $item->is_verified == 3) {
                 $is_verified = '<img src="asset/image/verified.svg" class="verified_icon_top">';
-                $username = $item->full_name . $is_verified;
+                $username = e($item->full_name) . $is_verified;
             } else {
-                $username = $item->full_name;
+                $username = e($item->full_name);
             }
 
 
             if ($item->profile == null) {
                 $image = '<img src="asset/image/default.png" width="70" height="70" style="object-fit: cover;border-radius: 10px;box-shadow: 0px 10px 10px -8px #acacac;">';
             } else {
-                $image = '<img src="' . $item->profile . '" width="70" height="70" style="object-fit: cover;border-radius: 10px;box-shadow: 0px 10px 10px -8px #acacac;">';
+                $image = '<img src="' . e($item->profile) . '" width="70" height="70" style="object-fit: cover;border-radius: 10px;box-shadow: 0px 10px 10px -8px #acacac;">';
             }
 
             if ($item->device_type == 0) {
@@ -265,13 +254,13 @@ class UserController extends Controller
                 $blockUser = '<a href="#" class="btn btn-primary px-4 text-white unblockUserBtn" rel=' . $item->id . ' data-tooltip="Unblock User">' . __('<svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="css-i6dzq1"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><polyline points="17 11 19 13 23 9"></polyline></svg> <span class="ms-2"> Unblock </span>') . '</a>';
             }
 
-            $view = '<a href="usersDetail/' . $item->id . '" data-title="' . $item->title . '" class="ms-3 btn btn-info px-4 text-white edit" rel=' . $item->id . ' data-tooltip="View User">' . __('<svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="css-i6dzq1"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg> <span class="ms-2"> View </span>') . '</a>';
+            $view = '<a href="usersDetail/' . $item->id . '" data-title="' . e($item->title) . '" class="ms-3 btn btn-info px-4 text-white edit" rel=' . $item->id . ' data-tooltip="View User">' . __('<svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="css-i6dzq1"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg> <span class="ms-2"> View </span>') . '</a>';
             $action = '<span class="float-right">' . $blockUser . $view . ' </span>';
 
             $data[] = [
                 $image,
                 $username,
-                $item->username,
+                e($item->username),
                 $device_type,
                 $action
             ];
@@ -325,12 +314,12 @@ class UserController extends Controller
         foreach ($result as $item) {
 
             $is_verified = '<img src="asset/image/verified.svg" class="verified_icon_top">';
-            $username = $item->full_name . $is_verified;
+            $username = e($item->full_name) . $is_verified;
 
             if ($item->profile == null) {
                 $image = '<img src="asset/image/default.png" width="70" height="70" style="object-fit: cover;border-radius: 10px;box-shadow: 0px 10px 10px -8px #acacac;">';
             } else {
-                $image = '<img src="' . $item->profile . '" width="70" height="70" style="object-fit: cover;border-radius: 10px;box-shadow: 0px 10px 10px -8px #acacac;">';
+                $image = '<img src="' . e($item->profile) . '" width="70" height="70" style="object-fit: cover;border-radius: 10px;box-shadow: 0px 10px 10px -8px #acacac;">';
             }
 
             if ($item->device_type == 0) {
@@ -345,13 +334,13 @@ class UserController extends Controller
                 $blockUser = '<a href="#" class="btn btn-primary px-4 text-white unblockUserBtn" rel=' . $item->id . ' data-tooltip="Unblock User">' . __('<svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="css-i6dzq1"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><polyline points="17 11 19 13 23 9"></polyline></svg> <span class="ms-2"> Unblock </span>') . '</a>';
             }
 
-            $view = '<a href="usersDetail/' . $item->id . '" data-title="' . $item->title . '" class="ms-3 btn btn-info px-4 text-white edit" rel=' . $item->id . ' data-tooltip="View User">' . __('<svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="css-i6dzq1"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg> <span class="ms-2"> View </span>') . '</a>';
+            $view = '<a href="usersDetail/' . $item->id . '" data-title="' . e($item->title) . '" class="ms-3 btn btn-info px-4 text-white edit" rel=' . $item->id . ' data-tooltip="View User">' . __('<svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="css-i6dzq1"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg> <span class="ms-2"> View </span>') . '</a>';
             $action = '<span class="float-right">' . $blockUser . $view . ' </span>';
 
             $data[] = [
                 $image,
                 $username,
-                $item->username,
+                e($item->username),
                 $device_type,
                 $action
             ];
@@ -368,12 +357,7 @@ class UserController extends Controller
 
     public function usersDetail($id)
     {
-        $user = User::where('id', $id)->first();
-        if ($user) {
-            return view('userDetails', [
-                'user' => $user,
-            ]);
-        }
+        return view('userDetails', ['user' => User::findOrFail($id)]);
     }
 
     public function verifyUser(Request $request)
@@ -571,6 +555,7 @@ class UserController extends Controller
             'dob' => 'nullable|date|before_or_equal:today',
             'account_type' => 'nullable|in:personal,business',
             'lookup_only' => 'sometimes|boolean',
+            'complete_email_profile' => 'sometimes|boolean',
         ]);
         if ($validator->fails()) {
             return response()->json(['status' => false, 'message' => $validator->errors()->first()], 422);
@@ -586,8 +571,13 @@ class UserController extends Controller
         }
 
         $identity = $proof['identity'];
+        $appleEmail = $type === 1 ? ($proof['email'] ?? null) : null;
         $profile = $request->only('full_name', 'username', 'dob', 'account_type');
         $keepPending = $type === 2 && !$proof['verified'];
+        $completeEmailProfile = $request->boolean('complete_email_profile');
+        if ($completeEmailProfile && ($type !== 2 || $keepPending || !$profile)) {
+            return response()->json(['status' => false, 'message' => 'Sign in with a verified email to finish your profile.'], 403);
+        }
         $pendingKey = $type === 2
             ? 'pending-email-signup:'.hash('sha256', $proof['subject'].'|'.$identity)
             : null;
@@ -596,7 +586,7 @@ class UserController extends Controller
         }
 
         return Cache::lock('solo-account-registration', 10)->block(5, function () use (
-            $request, $type, $identity, $profile, $keepPending, $pendingKey
+            $request, $type, $identity, $appleEmail, $profile, $keepPending, $pendingKey, $completeEmailProfile
         ) {
             $query = User::query();
             if ($type === 1) {
@@ -612,27 +602,82 @@ class UserController extends Controller
                 return response()->json(['status' => false, 'message' => 'Please sign in with '.$provider.'.'], 409);
             }
 
+            if ($type === 1 && $user && $profile) {
+                return response()->json([
+                    'status' => false,
+                    'code' => 'apple_already_registered',
+                    'message' => 'This Apple Account already has a SOLO profile. Choose Continue with Apple to sign in.',
+                ], 409);
+            }
+
+            if (!$user) {
+                $email = $type === 1 ? $appleEmail : $identity;
+                $existingProvider = null;
+                if ($email !== null) {
+                    $existingProvider = User::where('login_type', 1)
+                        ->where('apple_email_hash', hash('sha256', $email))->value('login_type');
+                }
+                if ($existingProvider === null && $appleEmail !== null) {
+                    $existingProvider = User::whereIn('login_type', [0, 2])
+                        ->whereRaw('LOWER(identity) = ?', [$appleEmail])->value('login_type');
+                }
+                if ($existingProvider !== null) {
+                    $message = [
+                        0 => 'This email already has a SOLO account. Continue with Google to sign in.',
+                        1 => 'A SOLO account already uses this email. Sign in with the Apple Account you originally used.',
+                        2 => 'This email already has a SOLO account. Sign in with your email and password.',
+                    ][(int) $existingProvider];
+                    return response()->json(['status' => false, 'code' => 'sign_in_method_mismatch', 'message' => $message], 409);
+                }
+            }
+
+            if ($type === 2 && $profile && ($user || (!$completeEmailProfile &&
+                (!$keepPending || Cache::has($pendingKey))))) {
+                return response()->json([
+                    'status' => false,
+                    'code' => 'email_already_registered',
+                    'message' => 'An account already exists with this email. Sign in or reset your password.',
+                ], 409);
+            }
+
+            if (in_array($type, [1, 2], true) && $user && (int) $user->is_block === 1) {
+                return response()->json([
+                    'status' => false,
+                    'code' => 'account_blocked',
+                    'message' => 'This account has been blocked. Contact SOLO support for help.',
+                ], 403);
+            }
+
             if ($keepPending) {
-                if (!$user && User::where('username', $profile['username'])->exists()) {
-                    return response()->json(['status' => false, 'message' => 'That username is already taken.'], 409);
+                if (User::where('username', $profile['username'])->exists()) {
+                    return response()->json(['status' => false, 'code' => 'username_taken', 'message' => 'That username is already taken.'], 409);
                 }
                 Cache::put($pendingKey, $profile, now()->addDays(7));
                 return response()->json(['status' => true]);
             }
 
             if (!$user) {
-                if ($request->boolean('lookup_only')) {
+                if ($request->boolean('lookup_only') && $type !== 2) {
                     return response()->json(['status' => true, 'data' => null]);
                 }
-                if ($pendingKey !== null && !$request->filled('full_name')) {
+                $recoveringProfile = $type === 2 && !$completeEmailProfile;
+                if ($recoveringProfile) {
                     $profile = Cache::get($pendingKey, []);
                 }
                 if (empty($profile['full_name']) || empty($profile['username'])
                     || empty($profile['dob']) || empty($profile['account_type'])) {
-                    return response()->json(['status' => false, 'message' => 'Choose Create account to finish setting up your profile.'], 422);
+                    return response()->json([
+                        'status' => false,
+                        'code' => $recoveringProfile ? 'profile_required' : 'invalid_profile',
+                        'message' => 'Finish setting up your SOLO profile.',
+                    ], 422);
                 }
                 if (User::where('username', $profile['username'])->exists()) {
-                    return response()->json(['status' => false, 'message' => 'That username is already taken. Choose Create account to update it.'], 409);
+                    return response()->json([
+                        'status' => false,
+                        'code' => $recoveringProfile ? 'profile_required' : 'username_taken',
+                        'message' => 'That username is already taken. Choose another username.',
+                    ], 409);
                 }
 
                 $user = new User();
@@ -644,6 +689,9 @@ class UserController extends Controller
                 $user->account_type = $profile['account_type'];
             }
 
+            if ($appleEmail !== null) {
+                $user->apple_email_hash = hash('sha256', $appleEmail);
+            }
             $user->device_type = (int) $request->device_type;
             if ($request->device_token !== 'unavailable' || !$user->exists) {
                 $user->device_token = $request->device_token;
@@ -1640,9 +1688,21 @@ public function editProfile(Request $request)
 
     public function editProfileFormWeb(Request $request)
     {
-        $user = User::where('id', $request->user_id)->first();
+        abort_unless($request->session()->get('user_name') && (int) $request->session()->get('user_type') === 1, 403);
+        $user = User::find($request->integer('user_id'));
         if ($user) {
-            if ($request->has('username')) {
+            $validator = Validator::make($request->all(), [
+                'full_name' => 'sometimes|required|string|max:255',
+                'bio' => 'nullable|string',
+                'username' => [
+                    'sometimes', 'nullable', 'string', 'max:255', 'regex:/^\S+$/u',
+                    Rule::unique('users', 'username')->ignore($user->id),
+                ],
+            ]);
+            if ($validator->fails()) {
+                return response()->json(['status' => false, 'message' => $validator->errors()->first()]);
+            }
+            if ($request->filled('username') && $user->username !== $request->username) {
                 $user->username = $request->username;
             }
             if ($request->hasFile('profile')) {
@@ -1657,7 +1717,7 @@ public function editProfile(Request $request)
                 $path = GlobalFunction::saveFileAndGivePath($file);
                 $user->background_image = $path;
             }
-            if ($request->has('bio')) {
+            if ($request->exists('bio')) {
                 $user->bio = $request->bio;
             }
             if ($request->has('full_name')) {
