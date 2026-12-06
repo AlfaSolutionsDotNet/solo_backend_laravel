@@ -1069,61 +1069,41 @@ class RoomController extends Controller
 
     public function fetchRoomDetail(Request $request)
     {
-        $validator = Validator::make($request->all(), [
-            'room_id' => 'required',
-            'user_id' => 'required',
-        ]);
-
-        if ($validator->fails()) {
-            $messages = $validator->errors()->all();
-            $msg = $messages[0];
-            return response()->json(['status' => false, 'message' => $msg]);
+        $data = $request->validate(['room_id' => 'required|integer|min:1']);
+        $room = Room::find($data['room_id']);
+        if (!$room) {
+            return response()->json(['status' => false, 'message' => 'Room is unavailable.'], 404);
         }
-        $roomDetails = Room::where('id', $request->room_id)->first();
-        if ($roomDetails) {
-            $userRoomStatus = RoomUser::where('user_id', $request->user_id)->where('room_id', $request->room_id)->first();
-            if($userRoomStatus) {
-                $roomDetails->userRoomStatus = $userRoomStatus->type;
-                $roomDetails->is_mute = $userRoomStatus->is_mute;
 
-                $allInterests = Interest::whereIn('id', explode(',', $roomDetails->interest_ids))->get();
+        $membership = RoomUser::where('room_id', $room->id)
+            ->where('user_id', $request->user()->id)->first();
+        $status = (int) ($membership->type ?? 0);
+        $joined = in_array($status, [2, 3, 5], true);
+        if ($status === -1 || ((int) $room->is_private !== 0 && !$joined && $status !== 4)) {
+            return response()->json(['status' => false, 'message' => 'Room is unavailable.'], 404);
+        }
 
-                if ($request->should_show_member == 1) {
-                    $roomUsers = RoomUser::where('room_id', $request->room_id)
-                                        ->where(function ($query) {
-                                            $query->where('type', 2)
-                                                ->orWhere('type', 3)
-                                                ->orWhere('type', 5)
-                                                ->orWhere('type', -1);
-                                            })
-                                            ->with('user')
-                                            ->get()
-                                            ->pluck('user');
-
-                    //  $roomDetails->total_member = $roomUsers->count();
-                     $roomDetails->roomUsers = $roomUsers;
-                }
-
-                $roomDetails->interests = $allInterests;
-                $admin = User::where('id', $roomDetails->admin_id)->first();
-                $roomDetails->admin = $admin;
-                return response()->json([
-                    'status' => true,
-                    'message' => 'Room Details',
-                    'data' => $roomDetails,
-                ]);
-             } else {
-                return response()->json([
-                    'status' => false,
-                    'message' => 'User not found',
-                ]);
-             }
-        } else {
-            return response()->json([
-                'status' => false,
-                'message' => 'Room not found',
+        $interests = Interest::whereIn('id', explode(',', $room->interest_ids ?? ''))->get();
+        if (!$joined) {
+            $preview = $room->only([
+                'id', 'admin_id', 'photo', 'title', 'desc', 'interest_ids',
+                'is_private', 'is_join_request_enable', 'total_member',
             ]);
+            $preview['userRoomStatus'] = $status;
+            $preview['interests'] = $interests;
+            return response()->json(['status' => true, 'data' => $preview]);
         }
+
+        $room->userRoomStatus = $status;
+        $room->is_mute = $membership->is_mute;
+        $room->interests = $interests;
+        $room->admin = User::find($room->admin_id);
+        if ($request->boolean('should_show_member')) {
+            $room->roomUsers = RoomUser::where('room_id', $room->id)
+                ->whereIn('type', [2, 3, 5])->with('user')->get()->pluck('user')->filter()->values();
+        }
+
+        return response()->json(['status' => true, 'data' => $room]);
     }
 
     public function deleteRoom(Request $request)

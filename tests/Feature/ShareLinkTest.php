@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -142,6 +143,54 @@ class ShareLinkTest extends TestCase
         DB::table('users')->where('id', 42)->update(['is_block' => true]);
         $this->get('/share/'.$tokens['profile'])
             ->assertNotFound()->assertDontSee('https://media.example/avatar.png');
+    }
+
+    public function test_joined_members_can_share_public_rooms_without_exposing_private_rooms(): void
+    {
+        require_once database_path('migrations/2019_12_14_000001_create_personal_access_tokens_table.php');
+        (new \CreatePersonalAccessTokensTable())->up();
+        Schema::create('rooms', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('admin_id');
+            $table->string('title');
+            $table->string('desc');
+            $table->string('photo')->nullable();
+            $table->boolean('is_private')->default(false);
+            $table->boolean('is_join_request_enable')->default(true);
+        });
+        Schema::create('room_users', function (Blueprint $table) {
+            $table->unsignedBigInteger('room_id');
+            $table->unsignedBigInteger('user_id');
+            $table->integer('type');
+        });
+        Schema::create('interests', function (Blueprint $table) {
+            $table->id();
+        });
+        DB::table('users')->insert(['id' => 43, 'full_name' => 'Viewer']);
+        DB::table('rooms')->insert([
+            'id' => 3, 'admin_id' => 42, 'title' => 'Trail club', 'desc' => 'Weekend hikes',
+            'photo' => 'https://media.example/room.jpg',
+        ]);
+        DB::table('room_users')->insert(['room_id' => 3, 'user_id' => 42, 'type' => 5]);
+
+        $member = ['Authorization' => 'Bearer '.User::findOrFail(42)->createToken('member', ['mobile'])->plainTextToken];
+        $viewer = ['Authorization' => 'Bearer '.User::findOrFail(43)->createToken('viewer', ['mobile'])->plainTextToken];
+        $this->postJson('/api/room-share-links', ['id' => 3])->assertUnauthorized();
+        $this->postJson('/api/room-share-links', ['id' => 3], $viewer)->assertForbidden();
+        $token = $this->postJson('/api/room-share-links', ['id' => 3], $member)
+            ->assertCreated()->json('token');
+        $this->assertMatchesRegularExpression('/^[A-Za-z0-9_-]{16}$/', $token);
+        $this->getJson('/api/share-links/'.$token)->assertExactJson(['type' => 'room', 'id' => 3]);
+        $this->get('/share/'.$token)->assertOk()
+            ->assertSee('Trail club on SOLO')->assertSee('https://media.example/room.jpg');
+        $this->postJson('/api/fetchRoomDetail', ['room_id' => 3, 'user_id' => 43, 'should_show_member' => 1], $viewer)
+            ->assertOk()->assertJsonPath('data.userRoomStatus', 0)
+            ->assertJsonPath('data.is_join_request_enable', 1)->assertJsonMissingPath('data.roomUsers');
+
+        DB::table('rooms')->where('id', 3)->update(['is_private' => true]);
+        $this->postJson('/api/room-share-links', ['id' => 3], $member)->assertNotFound();
+        $this->get('/share/'.$token)->assertNotFound()->assertDontSee('Trail club');
+        $this->postJson('/api/fetchRoomDetail', ['room_id' => 3, 'user_id' => 43], $viewer)->assertNotFound();
     }
 
     private function issue(string $type, int $id): string

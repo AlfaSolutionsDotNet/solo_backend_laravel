@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Route;
 
 Route::post('share-links', [ShareLinkController::class, 'create']);
+Route::post('room-share-links', [ShareLinkController::class, 'createRoom'])->middleware('checkHeader');
 Route::get('share-links/{token}', [ShareLinkController::class, 'resolve']);
 
 

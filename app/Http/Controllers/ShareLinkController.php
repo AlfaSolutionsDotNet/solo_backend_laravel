@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Post;
 use App\Models\Reel;
+use App\Models\Room;
+use App\Models\RoomUser;
 use App\Models\User;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Request;
@@ -25,13 +27,33 @@ class ShareLinkController extends Controller
             return response()->json(['message' => 'This item is no longer available to share.'], 404);
         }
 
-        if ($request->boolean('compact') && Schema::hasTable('share_links')) {
-            $token = $this->compactToken($data['type'], (int) $data['id']);
+        return $this->issue($data['type'], (int) $data['id'], $request->boolean('compact'));
+    }
+
+    public function createRoom(Request $request)
+    {
+        $data = $request->validate(['id' => 'required|integer|min:1']);
+        $id = (int) $data['id'];
+        if (!$this->target('room', $id)) {
+            return response()->json(['message' => 'This room is unavailable to share.'], 404);
+        }
+        if (!RoomUser::where('room_id', $id)->where('user_id', $request->user()->id)
+            ->whereIn('type', [2, 3, 5])->exists()) {
+            return response()->json(['message' => 'Join this room before sharing it.'], 403);
+        }
+
+        return $this->issue('room', $id, true);
+    }
+
+    private function issue(string $type, int $id, bool $compact)
+    {
+        if ($compact && Schema::hasTable('share_links')) {
+            $token = $this->compactToken($type, $id);
 
             return response()->json(['token' => $token], 201);
         }
 
-        $encrypted = Crypt::encryptString('solo-share:1:'.$data['type'].':'.$data['id']);
+        $encrypted = Crypt::encryptString('solo-share:1:'.$type.':'.$id);
         $token = rtrim(strtr($encrypted, '+/', '-_'), '=');
 
         return response()->json(['token' => $token], 201);
@@ -62,6 +84,7 @@ class ShareLinkController extends Controller
             $title = match ($share['type']) {
                 'profile' => (trim((string) $target->full_name) ?: 'Profile').' on SOLO',
                 'reel' => 'Reel on SOLO',
+                'room' => (trim((string) $target->title) ?: 'Room').' on SOLO',
                 default => 'Post on SOLO',
             };
             $caption = trim(strip_tags((string) ($target->desc ?? $target->description ?? '')));
@@ -93,7 +116,11 @@ class ShareLinkController extends Controller
             return null;
         }
 
-        return $this->publicMediaUrl($type === 'profile' ? $target->profile : $target->thumbnail);
+        return $this->publicMediaUrl(match ($type) {
+            'profile' => $target->profile,
+            'room' => $target->photo,
+            default => $target->thumbnail,
+        });
     }
 
     private function publicMediaUrl(?string $value): ?string
@@ -184,7 +211,7 @@ class ShareLinkController extends Controller
             return null;
         }
 
-        if (!preg_match('/\Asolo-share:1:(post|profile|reel):([1-9][0-9]*)\z/', $payload, $parts)) {
+        if (!preg_match('/\Asolo-share:1:(post|profile|reel|room):([1-9][0-9]*)\z/', $payload, $parts)) {
             return null;
         }
 
@@ -195,6 +222,12 @@ class ShareLinkController extends Controller
     {
         if ($type === 'profile') {
             return User::where('is_block', 0)->find($id, ['id', 'full_name', 'profile']);
+        }
+
+        if ($type === 'room') {
+            return Room::where('is_private', 0)
+                ->whereHas('user', fn ($user) => $user->where('is_block', 0))
+                ->find($id, ['id', 'title', 'desc', 'photo']);
         }
 
         if ($type === 'reel') {
