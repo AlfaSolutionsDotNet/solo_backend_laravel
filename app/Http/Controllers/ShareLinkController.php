@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Post;
+use App\Models\Reel;
 use App\Models\User;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Request;
@@ -14,7 +15,7 @@ class ShareLinkController extends Controller
     public function create(Request $request)
     {
         $data = $request->validate([
-            'type' => 'required|in:post,profile',
+            'type' => 'required|in:post,profile,reel',
             'id' => 'required|integer|min:1',
         ]);
         if (!$this->target($data['type'], (int) $data['id'])) {
@@ -42,13 +43,15 @@ class ShareLinkController extends Controller
     {
         $share = $this->read($token);
         $title = 'Link unavailable';
-        $description = 'This post or profile may have been removed.';
+        $description = 'This item may have been removed.';
         if ($share !== null) {
             $target = $share['target'];
-            $title = $share['type'] === 'profile'
-                ? (trim((string) $target->full_name) ?: 'Profile').' on SOLO'
-                : 'Post on SOLO';
-            $caption = $share['type'] === 'post' ? trim(strip_tags((string) $target->desc)) : '';
+            $title = match ($share['type']) {
+                'profile' => (trim((string) $target->full_name) ?: 'Profile').' on SOLO',
+                'reel' => 'Reel on SOLO',
+                default => 'Post on SOLO',
+            };
+            $caption = trim(strip_tags((string) ($target->desc ?? $target->description ?? '')));
             $description = $caption !== '' ? Str::limit($caption, 140) : 'Open in the SOLO app.';
         }
 
@@ -71,7 +74,7 @@ class ShareLinkController extends Controller
             return null;
         }
 
-        if (!preg_match('/\Asolo-share:1:(post|profile):([1-9][0-9]*)\z/', $payload, $parts)) {
+        if (!preg_match('/\Asolo-share:1:(post|profile|reel):([1-9][0-9]*)\z/', $payload, $parts)) {
             return null;
         }
 
@@ -85,6 +88,11 @@ class ShareLinkController extends Controller
     {
         if ($type === 'profile') {
             return User::where('is_block', 0)->find($id, ['id', 'full_name']);
+        }
+
+        if ($type === 'reel') {
+            return Reel::whereHas('user', fn ($user) => $user->where('is_block', 0))
+                ->find($id, ['id', 'description']);
         }
 
         return Post::where('is_restricted', 0)

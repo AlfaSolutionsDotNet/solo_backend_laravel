@@ -30,13 +30,19 @@ class ShareLinkTest extends TestCase
             $table->string('desc');
             $table->boolean('is_restricted')->default(false);
         });
+        Schema::create('reels', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('user_id');
+            $table->string('description');
+        });
+        DB::table('reels')->insert(['id' => 73, 'user_id' => 42, 'description' => 'An example reel']);
         DB::table('users')->insert(['id' => 42, 'full_name' => 'Example Name']);
         DB::table('posts')->insert(['id' => 73, 'user_id' => 42, 'desc' => 'An example post']);
     }
 
     public function test_links_are_opaque_and_resolve_to_the_right_target(): void
     {
-        foreach (['post' => 73, 'profile' => 42] as $type => $id) {
+        foreach (['post' => 73, 'profile' => 42, 'reel' => 73] as $type => $id) {
             $token = $this->issue($type, $id);
             $this->assertMatchesRegularExpression('/^[A-Za-z0-9_-]{32,512}$/', $token);
             $this->assertNotSame($token, $this->issue($type, $id));
@@ -46,7 +52,8 @@ class ShareLinkTest extends TestCase
                 ->assertSee('solo://open/share/'.$token)
                 ->assertSee('Open in SOLO')
                 ->assertDontSee('post_id=')
-                ->assertDontSee('user_id=');
+                ->assertDontSee('user_id=')
+                ->assertDontSee('reel_id=');
         }
     }
 
@@ -54,6 +61,7 @@ class ShareLinkTest extends TestCase
     {
         $post = $this->issue('post', 73);
         $profile = $this->issue('profile', 42);
+        $reel = $this->issue('reel', 73);
         DB::table('posts')->where('id', 73)->update(['is_restricted' => true]);
         $this->postJson('/api/share-links', ['type' => 'post', 'id' => 73])->assertNotFound();
         $this->getJson('/api/share-links/'.$post)->assertNotFound();
@@ -62,6 +70,8 @@ class ShareLinkTest extends TestCase
         DB::table('users')->where('id', 42)->update(['is_block' => true]);
         $this->getJson('/api/share-links/'.$post)->assertNotFound();
         $this->getJson('/api/share-links/'.$profile)->assertNotFound();
+        $this->getJson('/api/share-links/'.$reel)->assertNotFound();
+        $this->postJson('/api/share-links', ['type' => 'reel', 'id' => 73])->assertNotFound();
         DB::table('users')->where('id', 42)->delete();
         $this->get('/share/'.$profile)->assertNotFound()->assertSee('Link unavailable');
     }
