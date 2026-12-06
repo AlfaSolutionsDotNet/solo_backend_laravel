@@ -77,5 +77,34 @@ jobs:
             "$SSH_USERNAME@$SSH_HOST" \
             "cd '$DEPLOY_PATH' && php artisan optimize:clear && php artisan config:cache && php artisan view:cache"
 
+      - name: Publish and verify phone app links
+        env:
+          SOLO_WEB_ROOT: ${{ vars.SOLO_WEB_ROOT }}
+        run: |
+          if [[ -z "$SOLO_WEB_ROOT" ]]; then
+            echo "::warning::Set SOLO_WEB_ROOT to the document root for soloapp.dev to publish its app-link files."
+            exit 0
+          fi
+          if [[ "$SOLO_WEB_ROOT" != /* ]]; then
+            echo "::error::SOLO_WEB_ROOT must be an absolute server path."
+            exit 1
+          fi
+          association_dir="${SOLO_WEB_ROOT%/}/.well-known"
+          printf -v remote_dir '%q' "$association_dir"
+          ssh_args=(-i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes -p "$SSH_PORT")
+          remote="$SSH_USERNAME@$SSH_HOST"
+          ssh "${ssh_args[@]}" "$remote" "mkdir -p -- $remote_dir"
+          transport="ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes -p $SSH_PORT"
+          rsync -azs -e "$transport" public/.well-known/apple-app-site-association public/.well-known/assetlinks.json "$remote:$association_dir/"
+          rsync -azs --ignore-existing -e "$transport" public/.well-known/.htaccess "$remote:$association_dir/"
+          for file in apple-app-site-association assetlinks.json; do
+            response=$(curl --silent --show-error --max-time 15 --output "$RUNNER_TEMP/$file" --write-out '%{http_code} %{content_type}' "https://soloapp.dev/.well-known/$file")
+            if [[ "$response" != "200 application/json"* ]]; then
+              echo "::error::soloapp.dev/.well-known/$file returned $response. Expected HTTP 200 with application/json."
+              exit 1
+            fi
+            diff <(jq -S . "public/.well-known/$file") <(jq -S . "$RUNNER_TEMP/$file")
+          done
+
       - name: Deployment completed
         run: echo "Laravel deployment completed successfully!"

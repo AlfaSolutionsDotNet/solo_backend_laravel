@@ -14,6 +14,7 @@ class ShareLinkTest extends TestCase
     {
         parent::setUp();
         config([
+            'filesystems.public_upload_base_url' => 'https://soloapp.dev/app_backend/storage',
             'app.key' => 'base64:'.base64_encode(str_repeat('t', 32)),
             'database.default' => 'sqlite',
             'database.connections.sqlite.database' => ':memory:',
@@ -23,6 +24,7 @@ class ShareLinkTest extends TestCase
         Schema::create('users', function (Blueprint $table) {
             $table->id();
             $table->string('full_name');
+            $table->string('profile')->nullable();
             $table->boolean('is_block')->default(false);
         });
         Schema::create('posts', function (Blueprint $table) {
@@ -35,6 +37,14 @@ class ShareLinkTest extends TestCase
             $table->id();
             $table->unsignedBigInteger('user_id');
             $table->string('description');
+            $table->string('thumbnail')->nullable();
+        });
+        Schema::create('post_contents', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('post_id');
+            $table->integer('content_type');
+            $table->string('content');
+            $table->string('thumbnail')->nullable();
         });
         DB::table('reels')->insert(['id' => 73, 'user_id' => 42, 'description' => 'An example reel']);
         DB::table('users')->insert(['id' => 42, 'full_name' => 'Example Name']);
@@ -105,6 +115,33 @@ class ShareLinkTest extends TestCase
         $olderAppToken = $this->postJson('/api/share-links', ['type' => 'reel', 'id' => 73])
             ->assertCreated()->json('token');
         $this->assertGreaterThan(16, strlen($olderAppToken));
+    }
+
+    public function test_browser_pages_supply_media_previews_without_video_urls(): void
+    {
+        DB::table('post_contents')->insert([
+            ['post_id' => 73, 'content_type' => 1, 'content' => 'https://media.example/video.mp4', 'thumbnail' => null],
+            ['post_id' => 73, 'content_type' => 0, 'content' => '/storage/uploads/post.jpg', 'thumbnail' => null],
+        ]);
+        DB::table('users')->where('id', 42)->update(['profile' => 'https://media.example/avatar.png']);
+        DB::table('reels')->where('id', 73)->update(['thumbnail' => 'https://media.example/reel.jpg']);
+
+        $images = [
+            'post' => [73, 'https://soloapp.dev/app_backend/storage/uploads/post.jpg'],
+            'profile' => [42, 'https://media.example/avatar.png'],
+            'reel' => [73, 'https://media.example/reel.jpg'],
+        ];
+        $tokens = [];
+        foreach ($images as $type => [$id, $image]) {
+            $tokens[$type] = $this->issue($type, $id);
+            $response = $this->get('/share/'.$tokens[$type])->assertOk();
+            $response->assertSee('property="og:image" content="'.$image.'"', false)
+                ->assertSee('src="'.$image.'"', false)
+                ->assertDontSee('https://media.example/video.mp4');
+        }
+        DB::table('users')->where('id', 42)->update(['is_block' => true]);
+        $this->get('/share/'.$tokens['profile'])
+            ->assertNotFound()->assertDontSee('https://media.example/avatar.png');
     }
 
     private function issue(string $type, int $id): string

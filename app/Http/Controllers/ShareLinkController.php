@@ -53,8 +53,12 @@ class ShareLinkController extends Controller
         $share = $this->read($token);
         $title = 'Link unavailable';
         $description = 'This item may have been removed.';
+        $previewImage = null;
+        $isProfile = false;
         if ($share !== null) {
             $target = $share['target'];
+            $isProfile = $share['type'] === 'profile';
+            $previewImage = $this->previewImage($share['type'], $target);
             $title = match ($share['type']) {
                 'profile' => (trim((string) $target->full_name) ?: 'Profile').' on SOLO',
                 'reel' => 'Reel on SOLO',
@@ -67,9 +71,60 @@ class ShareLinkController extends Controller
         return response()->view('opaque-share', [
             'title' => $title,
             'description' => $description,
+            'previewImage' => $previewImage,
+            'isProfile' => $isProfile,
             'openUrl' => $share !== null ? 'solo://open/share/'.$token : null,
             'appStoreUrl' => config('services.solo_share.app_store_url'),
         ], $share === null ? 404 : 200)->header('Cache-Control', 'no-store');
+    }
+
+    private function previewImage(string $type, $target): ?string
+    {
+        if ($type === 'post') {
+            // Images preview themselves. For video and audio, use their image thumbnail.
+            $content = $target->content()->orderBy('id')->get(['content_type', 'content', 'thumbnail']);
+            foreach ($content as $item) {
+                $image = $this->publicMediaUrl($item->thumbnail)
+                    ?? ((int) $item->content_type === 0 ? $this->publicMediaUrl($item->content) : null);
+                if ($image !== null) {
+                    return $image;
+                }
+            }
+            return null;
+        }
+
+        return $this->publicMediaUrl($type === 'profile' ? $target->profile : $target->thumbnail);
+    }
+
+    private function publicMediaUrl(?string $value): ?string
+    {
+        $value = trim($value ?? '');
+        if ($value === '' || str_starts_with($value, '//')) {
+            return null;
+        }
+        $parts = parse_url($value);
+        if ($parts === false || isset($parts['user']) || isset($parts['pass'])) {
+            return null;
+        }
+        $path = $parts['path'] ?? '';
+        if (str_starts_with($path, '/storage/uploads/')
+            && (!isset($parts['host']) || $parts['host'] === request()->getHost())) {
+            $uploadBase = config('filesystems.public_upload_base_url') ?: url('storage');
+            $value = rtrim($uploadBase, '/').substr($path, strlen('/storage'));
+            if (isset($parts['query'])) {
+                $value .= '?'.$parts['query'];
+            }
+            $parts = parse_url($value) ?: [];
+        }
+        if (!isset($parts['scheme']) && !isset($parts['host'])) {
+            $value = url(ltrim($value, '/'));
+            $parts = parse_url($value) ?: [];
+        }
+        if (!in_array($parts['scheme'] ?? null, ['http', 'https'], true) || empty($parts['host'])) {
+            return null;
+        }
+
+        return $value;
     }
 
     private function compactToken(string $type, int $id): string
@@ -139,12 +194,12 @@ class ShareLinkController extends Controller
     private function target(string $type, int $id)
     {
         if ($type === 'profile') {
-            return User::where('is_block', 0)->find($id, ['id', 'full_name']);
+            return User::where('is_block', 0)->find($id, ['id', 'full_name', 'profile']);
         }
 
         if ($type === 'reel') {
             return Reel::whereHas('user', fn ($user) => $user->where('is_block', 0))
-                ->find($id, ['id', 'description']);
+                ->find($id, ['id', 'description', 'thumbnail']);
         }
 
         return Post::where('is_restricted', 0)
