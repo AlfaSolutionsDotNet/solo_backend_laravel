@@ -8,6 +8,8 @@ use App\Models\User;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 class ShareLinkController extends Controller
@@ -17,9 +19,16 @@ class ShareLinkController extends Controller
         $data = $request->validate([
             'type' => 'required|in:post,profile,reel',
             'id' => 'required|integer|min:1',
+            'compact' => 'sometimes|boolean',
         ]);
         if (!$this->target($data['type'], (int) $data['id'])) {
             return response()->json(['message' => 'This item is no longer available to share.'], 404);
+        }
+
+        if ($request->boolean('compact') && Schema::hasTable('share_links')) {
+            $token = $this->compactToken($data['type'], (int) $data['id']);
+
+            return response()->json(['token' => $token], 201);
         }
 
         $encrypted = Crypt::encryptString('solo-share:1:'.$data['type'].':'.$data['id']);
@@ -63,7 +72,53 @@ class ShareLinkController extends Controller
         ], $share === null ? 404 : 200)->header('Cache-Control', 'no-store');
     }
 
+    private function compactToken(string $type, int $id): string
+    {
+        $key = ['target_type' => $type, 'target_id' => $id];
+        $query = DB::table('share_links')->where($key);
+        if (($existing = $query->value('token')) !== null) {
+            return $existing;
+        }
+
+        for ($attempt = 0; $attempt < 3; $attempt++) {
+            $token = strtr(base64_encode(random_bytes(12)), '+/', '-_');
+            if (DB::table('share_links')->insertOrIgnore($key + ['token' => $token])) {
+                return $token;
+            }
+
+            // A concurrent request may have created this item's link first.
+            if (($existing = $query->value('token')) !== null) {
+                return $existing;
+            }
+        }
+
+        throw new \RuntimeException('Unable to allocate a share link.');
+    }
+
     private function read(string $token): ?array
+    {
+        if (preg_match('/\A[A-Za-z0-9_-]{16}\z/', $token)) {
+            if (!Schema::hasTable('share_links')) {
+                return null;
+            }
+            $row = DB::table('share_links')->where('token', $token)->first();
+            // Some MySQL collations ignore case, but share tokens are case-sensitive.
+            if (!$row || !hash_equals($row->token, $token)) {
+                return null;
+            }
+            $link = ['type' => $row->target_type, 'id' => (int) $row->target_id];
+        } else {
+            $link = $this->legacyTarget($token);
+            if ($link === null) {
+                return null;
+            }
+        }
+
+        $target = $this->target($link['type'], $link['id']);
+        return $target ? $link + ['target' => $target] : null;
+    }
+
+    private function legacyTarget(string $token): ?array
     {
         if (!preg_match('/\A[A-Za-z0-9_-]{32,512}\z/', $token)) {
             return null;
@@ -78,10 +133,7 @@ class ShareLinkController extends Controller
             return null;
         }
 
-        $id = (int) $parts[2];
-        $target = $this->target($parts[1], $id);
-
-        return $target ? ['type' => $parts[1], 'id' => $id, 'target' => $target] : null;
+        return ['type' => $parts[1], 'id' => (int) $parts[2]];
     }
 
     private function target(string $type, int $id)

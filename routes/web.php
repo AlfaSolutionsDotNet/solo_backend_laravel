@@ -17,7 +17,7 @@ use App\Http\Controllers\ShareLinkController;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/share/{token}', [ShareLinkController::class, 'show'])->where('token', '[A-Za-z0-9_-]{32,512}')->middleware('throttle:60,1');
+Route::get('/share/{token}', [ShareLinkController::class, 'show'])->where('token', '[A-Za-z0-9_-]{16}|[A-Za-z0-9_-]{32,512}')->middleware('throttle:60,1');
 
 
 

@@ -19,6 +19,7 @@ class ShareLinkTest extends TestCase
             'database.connections.sqlite.database' => ':memory:',
         ]);
         DB::purge('sqlite');
+        (require database_path('migrations/2026_12_05_000000_create_share_links_table.php'))->up();
         Schema::create('users', function (Blueprint $table) {
             $table->id();
             $table->string('full_name');
@@ -44,8 +45,8 @@ class ShareLinkTest extends TestCase
     {
         foreach (['post' => 73, 'profile' => 42, 'reel' => 73] as $type => $id) {
             $token = $this->issue($type, $id);
-            $this->assertMatchesRegularExpression('/^[A-Za-z0-9_-]{32,512}$/', $token);
-            $this->assertNotSame($token, $this->issue($type, $id));
+            $this->assertMatchesRegularExpression('/^[A-Za-z0-9_-]{16}$/', $token);
+            $this->assertSame($token, $this->issue($type, $id));
             $this->getJson('/api/share-links/'.$token)->assertOk()
                 ->assertExactJson(compact('type', 'id'));
             $this->get('/share/'.$token)->assertOk()
@@ -87,8 +88,27 @@ class ShareLinkTest extends TestCase
         $this->get('/share?post_id=73')->assertOk();
     }
 
+    public function test_legacy_links_still_open_before_and_after_the_migration(): void
+    {
+        $migration = require database_path('migrations/2026_12_05_000000_create_share_links_table.php');
+        $migration->down();
+
+        $legacy = $this->issue('reel', 73);
+        $this->assertGreaterThan(16, strlen($legacy));
+        $this->get('/share/'.$legacy)->assertOk();
+        $migration->up();
+
+        $this->getJson('/api/share-links/'.$legacy)->assertOk()
+            ->assertExactJson(['type' => 'reel', 'id' => 73]);
+        $this->get('/share/'.$legacy)->assertOk();
+
+        $olderAppToken = $this->postJson('/api/share-links', ['type' => 'reel', 'id' => 73])
+            ->assertCreated()->json('token');
+        $this->assertGreaterThan(16, strlen($olderAppToken));
+    }
+
     private function issue(string $type, int $id): string
     {
-        return $this->postJson('/api/share-links', compact('type', 'id'))->assertCreated()->json('token');
+        return $this->postJson('/api/share-links', compact('type', 'id') + ['compact' => true])->assertCreated()->json('token');
     }
 }
