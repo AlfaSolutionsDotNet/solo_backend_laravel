@@ -1415,7 +1415,6 @@ public function editProfile(Request $request)
     {
 
         $validator = Validator::make($request->all(), [
-            'my_user_id' => 'required',
             'user_id' => 'required',
         ]);
 
@@ -1425,12 +1424,13 @@ public function editProfile(Request $request)
             return response()->json(['status' => false, 'message' => $msg]);
         }
 
+        $viewerId = $request->user()->id;
         $profile = User::where('id', $request->user_id)->first();
 
         if ($profile) {
 
-            $followingStatus = FollowingList::whereRelation('user', 'is_block', 0)->where('user_id', $request->my_user_id)->where('my_user_id', $request->user_id)->first();
-            $followingStatus2 = FollowingList::whereRelation('user', 'is_block', 0)->where('my_user_id', $request->my_user_id)->where('user_id', $request->user_id)->first();
+            $followingStatus = FollowingList::whereRelation('user', 'is_block', 0)->where('user_id', $viewerId)->where('my_user_id', $request->user_id)->first();
+            $followingStatus2 = FollowingList::whereRelation('user', 'is_block', 0)->where('my_user_id', $viewerId)->where('user_id', $request->user_id)->first();
 
             // koi ek bija ne follow nathi kartu to 0
             if ($followingStatus == null && $followingStatus2 == null) {
@@ -1459,7 +1459,7 @@ public function editProfile(Request $request)
 
 
             // foreach ($blockUserIds as $blockUserId) {
-            //     if ($request->my_user_id == $blockUserId) {
+            //     if ($viewerId == $blockUserId) {
             //         return response()->json([
             //             'status' => false,
             //             'message' => 'you are blocked by this user'
@@ -1474,10 +1474,10 @@ public function editProfile(Request $request)
             //                     ->count();
             // $profile->followers = $followersUserCount;
 
-            // $followingUserCount = FollowingList::whereRelation('user', 'is_block', 0)->where('user_id', $request->my_user_id)->whereNotIn('my_user_id', $blockUserIds)->count();
+            // $followingUserCount = FollowingList::whereRelation('user', 'is_block', 0)->where('user_id', $viewerId)->whereNotIn('my_user_id', $blockUserIds)->count();
             // $followingUserCount = FollowingList::whereRelation('user', 'is_block', 0)
             //     ->whereNotIn('user_id', $blockUserIds)
-            //     ->where('my_user_id', $request->my_user_id)
+            //     ->where('my_user_id', $viewerId)
             //     ->count();
             // $profile->following = $followingUserCount;
 

@@ -52,7 +52,7 @@ class CheckHeader
             return $this->forbidden();
         }
 
-        $fields = ['my_user_id'];
+        $fields = $route === 'fetchProfile' ? [] : ['my_user_id'];
         if ($moderator || in_array($route, self::USER_ACTOR_ROUTES, true)) {
             $fields[] = 'user_id';
         }

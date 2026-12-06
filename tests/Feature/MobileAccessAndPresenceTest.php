@@ -63,6 +63,33 @@ class MobileAccessAndPresenceTest extends TestCase
         $this->assertDatabaseCount('posts', 1);
     }
 
+    public function test_chat_profile_uses_the_signed_in_account_as_viewer(): void
+    {
+        Schema::table('users', function (Blueprint $table) {
+            $table->string('interest_ids')->default('');
+        });
+        Schema::create('following_lists', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('user_id');
+            $table->unsignedBigInteger('my_user_id');
+        });
+        Schema::create('stories', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('user_id');
+            $table->timestamps();
+        });
+        Schema::create('interests', function (Blueprint $table) {
+            $table->id();
+        });
+
+        DB::table('following_lists')->insert(['user_id' => 2, 'my_user_id' => 1]);
+        $headers = $this->headersFor($this->token(1));
+        $this->postJson('/api/fetchProfile', ['my_user_id' => 2, 'user_id' => 1], $headers)
+            ->assertOk()->assertJsonPath('data.id', 1)->assertJsonPath('data.followingStatus', 0);
+        $this->postJson('/api/fetchProfile', ['my_user_id' => 2, 'user_id' => 2], $headers)
+            ->assertOk()->assertJsonPath('data.id', 2)->assertJsonPath('data.followingStatus', 2);
+    }
+
     public function test_admin_session_and_role_are_checked_before_mutation(): void
     {
         $this->postJson('/blockUserByAdmin/2')->assertRedirect();
