@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AdminController;
+use App\Http\Controllers\ChatPresenceController;
 use App\Http\Controllers\StripePaymentController;
 use App\Http\Controllers\FAQsController;
 use App\Http\Controllers\InterestController;
@@ -29,31 +30,7 @@ Route::get('share-links/{token}', [ShareLinkController::class, 'resolve']);
 | is assigned the "api" middleware group. Enjoy building your API!
 |
 */
-Route::get('clear-cache', function() {
-    try {
-        Artisan::call('optimize:clear');
-        Artisan::call('config:clear');
-        Artisan::call('route:clear');
-        Artisan::call('view:clear');
-        Artisan::call('cache:clear');
-        Artisan::call('clear-compiled');
-        
-        if (function_exists('opcache_reset')) {
-            opcache_reset();
-        }
-        
-        return response()->json([
-            'status' => true,
-            'message' => 'All caches cleared successfully!',
-            'timestamp' => date('Y-m-d H:i:s')
-        ]);
-    } catch (\Exception $e) {
-        return response()->json([
-            'status' => false,
-            'message' => 'Error clearing cache: ' . $e->getMessage()
-        ]);
-    }
-});
+
 
 
 
@@ -64,8 +41,10 @@ Route::get('clear-cache', function() {
 Route::post('createPaymentSheet', [StripePaymentController::class, 'createPaymentSheet'])->middleware('checkHeader');
 
 // Route::post('fetchUserList', [UserController::class, 'fetchUserList'])->middleware('checkHeader');
-Route::post('addUser', [UserController::class, 'addUser'])->middleware('checkHeader');
-Route::post('verifyUser', [UserController::class, 'verifyUser'])->middleware('checkHeader');
+Route::post('addUser', [UserController::class, 'addUser'])->middleware(['checkHeader', 'throttle:30,1']);
+Route::post('verifyUser', [StripePaymentController::class, 'confirmProfileVerification'])->middleware(['checkHeader', 'throttle:10,1']);
+Route::post('chat-presence', [ChatPresenceController::class, 'update'])->middleware(['checkHeader', 'throttle:30,1']);
+Route::get('chat-presence/{user}', [ChatPresenceController::class, 'show'])->whereNumber('user')->middleware(['checkHeader', 'throttle:60,1']);
 
 Route::post('checkUser', [UserController::class, 'checkUser'])->middleware('checkHeader');
 
@@ -142,10 +121,7 @@ Route::post('/locations', [LocationController::class, 'getLocationData'])->middl
 
 
 
-Route::get('/clear-cache', function() {
-    $exitCode = Artisan::call('optimize:clear');
-     return "Application cache cleared!";
-});
+
 
 
 
@@ -207,5 +183,3 @@ Route::post('generateAgoraToken', [SettingsController::class, 'generateAgoraToke
 Route::post('fetchPlatformNotification', [AdminController::class, 'fetchPlatformNotification'])->middleware('checkHeader');
 
 Route::post('fetchFAQs', [FAQsController::class, 'fetchFAQs'])->middleware('checkHeader');
-
-Route::post('test', [PostController::class, 'test'])->middleware('checkHeader');

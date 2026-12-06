@@ -177,29 +177,21 @@ class AdminController extends Controller
 
     public function changePassword(Request $request)
     {
-        $admin = Admin::where('user_type', 1)->get()->first();
-        if ($admin) {
-            if ($request->has('user_password')) {
-                if ($admin->user_password == $request->user_password) {
-                    $admin->user_password = $request->new_password;
-                    $admin->save();
-                    return response()->json([
-                        'status' => true,
-                        'message' => 'Change Password',
-                    ]);
-                } else {
-                    return response()->json([
-                        'status' => false,
-                        'message' => 'Old Password does not match',
-                    ]);
-                }
-            }
-        } else {
-            return response()->json([
-                'status' => false,
-                'message' => 'Admin not found',
-            ]);
+        $data = $request->validate([
+            'user_password' => 'required|string|max:1024',
+            'new_password' => 'required|string|min:12|max:72',
+        ]);
+        $admin = Admin::where('user_name', $request->session()->get('user_name'))
+            ->where('user_type', 1)->firstOrFail();
+        if (!$admin->passwordMatches($data['user_password'])) {
+            return response()->json(['status' => false, 'message' => 'Old Password does not match']);
         }
+
+        $admin->setPassword($data['new_password']);
+        $admin->save();
+        $request->session()->regenerate();
+
+        return response()->json(['status' => true, 'message' => 'Password changed']);
     }
 
     public function fetchPlatformNotification(Request $request)

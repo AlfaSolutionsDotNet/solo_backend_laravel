@@ -177,6 +177,10 @@ class PostController extends Controller
 
     public function updatePost(Request $request, Post $post)
     {
+        if ((int) $post->user_id !== (int) $request->user()->id) {
+            return response()->json(['status' => false, 'message' => 'You can only edit your own posts.'], 403);
+        }
+
         // Validate the request
         $validator = Validator::make($request->all(), [
             'desc' => 'nullable|string',

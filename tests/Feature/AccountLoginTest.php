@@ -40,6 +40,8 @@ class AccountLoginTest extends TestCase
             $table->timestamps();
         });
         (require database_path('migrations/2026_12_04_000000_add_apple_email_hash_to_users.php'))->up();
+        require_once database_path('migrations/2019_12_14_000001_create_personal_access_tokens_table.php');
+        (new \CreatePersonalAccessTokensTable())->up();
         $this->withoutMiddleware(CheckHeader::class);
 
         $this->signingKey = openssl_pkey_new(['private_key_bits' => 2048]);

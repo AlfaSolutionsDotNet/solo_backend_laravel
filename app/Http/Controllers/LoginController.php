@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 use App\Models\Admin;
 use App\Models\Setting;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Session;
 
 class LoginController extends Controller
@@ -16,34 +16,42 @@ class LoginController extends Controller
         if ($setting) {
             Session::put('app_name', $setting->app_name);
         }
-        Artisan::call('storage:link');
         if (Session::get('user_name')) {
             return redirect('/index');
         }
         return view('login');
     }
 
-    function checklogin(Request $req)
+    public function checklogin(Request $request)
     {
-
-        $data = Admin::where('user_name', $req->user_name)->first();
-
-        if ($data && $req->user_name == $data['user_name'] && $req->user_password == $data['user_password']) {
-            $req->session()->put('user_name', $data['user_name']);
-            $req->session()->put('user_type', $data['user_type']);
-            return redirect('index');
-        } else {
-            Session::flash('message', 'Wrong credentials !');
-            return redirect()->route('/');
+        $data = $request->validate([
+            'user_name' => 'required|string',
+            'user_password' => 'required|string|max:1024',
+        ]);
+        $admin = Admin::where('user_name', $data['user_name'])->first();
+        if (!$admin || !$admin->passwordMatches($data['user_password'])) {
+            return back()->with('message', 'Wrong credentials !');
         }
+
+        if (Hash::needsRehash($admin->user_password)) {
+            $admin->setPassword($data['user_password']);
+            $admin->save();
+        }
+
+        $request->session()->regenerate();
+        $request->session()->put([
+            'user_name' => $admin->user_name,
+            'user_type' => $admin->user_type,
+        ]);
+
+        return redirect()->route('index');
     }
 
-
-    function logout()
+    public function logout(Request $request)
     {
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
 
-        session()->pull('user_name');
-        session()->pull('user_type');
-        return  redirect(url('/'));
+        return redirect(url('/'));
     }
 }

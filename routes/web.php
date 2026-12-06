@@ -75,14 +75,14 @@ Route::get('clear-cache', function() {
 
 
 Route::get('/', [LoginController::class, 'login'])->name('/');
-Route::post('login', [LoginController::class, 'checklogin'])->middleware(['checkLogin'])->name('login');
+Route::post('login', [LoginController::class, 'checklogin'])->middleware('throttle:10,1')->name('login');
 Route::get('index', [SettingsController::class, 'index'])->middleware(['checkLogin'])->name('index');
 Route::get('logout', [LoginController::class, 'logout'])->middleware(['checkLogin'])->name('logout');
 
-Route::get('fetchUsersForChart', [SettingsController::class, 'fetchUsersForChart'])->name('fetchUsersForChart');
-Route::get('fetchPostsForChart', [SettingsController::class, 'fetchPostsForChart'])->name('fetchPostsForChart');
-Route::get('fetchReelsForChart', [SettingsController::class, 'fetchReelsForChart'])->name('fetchReelsForChart');
-Route::get('fetchRoomsForChart', [SettingsController::class, 'fetchRoomsForChart'])->name('fetchRoomsForChart');
+Route::get('fetchUsersForChart', [SettingsController::class, 'fetchUsersForChart'])->middleware('checkLogin')->name('fetchUsersForChart');
+Route::get('fetchPostsForChart', [SettingsController::class, 'fetchPostsForChart'])->middleware('checkLogin')->name('fetchPostsForChart');
+Route::get('fetchReelsForChart', [SettingsController::class, 'fetchReelsForChart'])->middleware('checkLogin')->name('fetchReelsForChart');
+Route::get('fetchRoomsForChart', [SettingsController::class, 'fetchRoomsForChart'])->middleware('checkLogin')->name('fetchRoomsForChart');
 
 // Notification
 Route::get('notification', [AdminController::class, 'notification'])->middleware(['checkLogin'])->name('notification');
@@ -115,7 +115,7 @@ Route::get('storage/uploads/{filename}', [\App\Http\Controllers\PublicUploadCont
 
 // Pages Routes
 
-Route::get('deleteStoryFromWeb', [PostController::class, 'deleteStoryFromWeb'])->name('deleteStoryFromWeb');
+Route::post('deleteStoryFromWeb', [PostController::class, 'deleteStoryFromWeb'])->middleware('checkLogin')->name('deleteStoryFromWeb');
 
 Route::get('viewPrivacy', [PagesController::class, 'viewPrivacy'])->middleware(['checkLogin'])->name('viewPrivacy');
 Route::post('updatePrivacy', [PagesController::class, 'updatePrivacy'])->middleware(['checkLogin'])->name('updatePrivacy');
@@ -169,7 +169,7 @@ Route::post('deleteCommentFromAdmin', [PostController::class, 'deleteCommentFrom
 
 Route::get('viewReels', [ReelController::class, 'viewReels'])->middleware(['checkLogin'])->name('viewReels');
 Route::post('reelList', [ReelController::class, 'reelList'])->middleware(['checkLogin'])->name('reelList');
-Route::get('fetchCommentsInReelModal', [ReelController::class, 'fetchCommentsInReelModal'])->name('fetchCommentsInReelModal');
+Route::get('fetchCommentsInReelModal', [ReelController::class, 'fetchCommentsInReelModal'])->middleware('checkLogin')->name('fetchCommentsInReelModal');
 Route::post('deleteReelCommentFromAdmin', [ReelController::class, 'deleteReelCommentFromAdmin'])->middleware(['checkLogin'])->name('deleteReelCommentFromAdmin');
 Route::post('deleteReelByAdmin', [ReelController::class, 'deleteReelByAdmin'])->middleware(['checkLogin'])->name('deleteReelByAdmin');
 Route::post('userReelList', [ReelController::class, 'userReelList'])->middleware(['checkLogin'])->name('userReelList');

@@ -644,7 +644,7 @@ class UserController extends Controller
                 ], 409);
             }
 
-            if (in_array($type, [1, 2], true) && $user && (int) $user->is_block === 1) {
+            if ($user && (int) $user->is_block === 1) {
                 return response()->json([
                     'status' => false,
                     'code' => 'account_blocked',
@@ -705,7 +705,11 @@ class UserController extends Controller
                 Cache::forget($pendingKey);
             }
 
-            return response()->json(['status' => true, 'data' => $user->refresh()]);
+            return response()->json([
+                'status' => true,
+                'data' => $user->refresh(),
+                'session_token' => $user->createToken('SOLO mobile', ['mobile'])->plainTextToken,
+            ]);
         });
     }
 
@@ -1590,6 +1594,7 @@ public function editProfile(Request $request)
         GlobalFunction::deleteFile($user->profile);
         GlobalFunction::deleteFile($user->background_image);
 
+        $user->tokens()->delete();
         $user->delete();
 
         return response()->json([
@@ -1676,8 +1681,7 @@ public function editProfile(Request $request)
         $user = User::where('id', $request->user_id)->first();
         if ($user) {
 
-            $user->device_token = null;
-            $user->save();
+            $request->user()->currentAccessToken()->delete();
             return response()->json([
                 'status' => true,
                 'message' => 'User logout successfully',

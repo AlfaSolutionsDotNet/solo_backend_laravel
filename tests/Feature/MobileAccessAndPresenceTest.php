@@ -1,0 +1,129 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
+use Tests\TestCase;
+
+class MobileAccessAndPresenceTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config([
+            'database.default' => 'sqlite',
+            'database.connections.sqlite.database' => ':memory:',
+        ]);
+        DB::purge('sqlite');
+        Schema::create('users', function (Blueprint $table) {
+            $table->id();
+            $table->boolean('is_block')->default(false);
+            $table->boolean('is_moderator')->default(false);
+            $table->string('block_user_ids')->nullable();
+            $table->timestamps();
+        });
+        Schema::create('posts', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('user_id');
+        });
+        Schema::create('admins', function (Blueprint $table) {
+            $table->id();
+            $table->string('user_name');
+            $table->string('user_password');
+            $table->integer('user_type');
+            $table->timestamps();
+        });
+        require_once database_path('migrations/2019_12_14_000001_create_personal_access_tokens_table.php');
+        (new \CreatePersonalAccessTokensTable())->up();
+        (require database_path('migrations/2026_12_05_000100_create_chat_presence_table.php'))->up();
+        DB::table('users')->insert([['id' => 1], ['id' => 2]]);
+        DB::table('posts')->insert(['id' => 1, 'user_id' => 2]);
+    }
+
+    public function test_sensitive_mobile_routes_require_the_account_owner(): void
+    {
+        $this->postJson('/api/deleteUser', ['user_id' => 2])->assertUnauthorized();
+        $token = $this->token(1);
+        foreach ([
+            ['/api/deleteUser', ['user_id' => 2]],
+            ['/api/addPost', ['user_id' => 2]],
+            ['/api/addReelComment', ['user_id' => 2, 'reel_id' => 1]],
+            ['/api/deleteMyPost', ['user_id' => 2, 'post_id' => 1]],
+            ['/api/posts/1/update', ['desc' => 'changed']],
+            ['/api/Moderator/deletePostByModerator', ['user_id' => 1, 'post_id' => 1]],
+        ] as [$endpoint, $body]) {
+            $this->postJson($endpoint, $body, $this->headersFor($token))->assertForbidden();
+        }
+        $this->postJson('/api/verifyUser', ['user_id' => 1], $this->headersFor($token))->assertUnprocessable();
+        $this->assertDatabaseCount('users', 2);
+        $this->assertDatabaseCount('posts', 1);
+    }
+
+    public function test_admin_session_and_role_are_checked_before_mutation(): void
+    {
+        $this->postJson('/blockUserByAdmin/2')->assertRedirect();
+        $this->assertDatabaseHas('users', ['id' => 2, 'is_block' => 0]);
+        $this->withSession(['user_name' => 'viewer', 'user_type' => 0])
+            ->postJson('/blockUserByAdmin/2')->assertForbidden();
+        $this->assertDatabaseHas('users', ['id' => 2, 'is_block' => 0]);
+        $this->withSession(['user_name' => 'admin', 'user_type' => 1])
+            ->postJson('/blockUserByAdmin/2')->assertOk();
+        $this->assertDatabaseHas('users', ['id' => 2, 'is_block' => 1]);
+    }
+
+    public function test_admin_login_upgrades_legacy_passwords(): void
+    {
+        DB::table('admins')->insert([
+            'user_name' => 'admin',
+            'user_password' => 'test-only-password',
+            'user_type' => 1,
+        ]);
+        $this->post('/login', ['user_name' => 'admin', 'user_password' => 'wrong'])
+            ->assertSessionMissing('user_name');
+        $this->post('/login', ['user_name' => 'admin', 'user_password' => 'test-only-password'])
+            ->assertRedirect(route('index'))->assertSessionHas('user_name', 'admin');
+        $stored = DB::table('admins')->value('user_password');
+        $this->assertNotSame('test-only-password', $stored);
+        $this->assertTrue(Hash::check('test-only-password', $stored));
+    }
+
+    public function test_presence_is_per_device_and_expires_without_a_heartbeat(): void
+    {
+        $this->freezeTime();
+        $this->postJson('/api/chat-presence', ['online' => true])->assertUnauthorized();
+        $a = $this->headersFor($this->token(1));
+        $b = $this->headersFor($this->token(1));
+        $viewer = $this->headersFor($this->token(2));
+        $this->getJson('/api/chat-presence/1', $viewer)->assertOk()
+            ->assertExactJson(['online' => false, 'last_seen_at' => null]);
+
+        $this->postJson('/api/chat-presence', ['online' => true], $a)->assertNoContent();
+        $this->postJson('/api/chat-presence', ['online' => true], $b)->assertNoContent();
+        $this->postJson('/api/chat-presence', ['online' => false], $a)->assertNoContent();
+        $this->getJson('/api/chat-presence/1', $viewer)->assertJsonPath('online', true);
+        $lastSeen = now()->toIso8601String();
+        $this->travel(66)->seconds();
+        $this->getJson('/api/chat-presence/1', $viewer)->assertExactJson([
+            'online' => false, 'last_seen_at' => $lastSeen,
+        ]);
+
+        DB::table('users')->where('id', 1)->update(['block_user_ids' => '2']);
+        $this->getJson('/api/chat-presence/1', $viewer)->assertNotFound();
+        $this->getJson('/api/chat-presence/2', $a)->assertNotFound();
+        $this->travelBack();
+    }
+
+    private function token(int $id): string
+    {
+        return User::findOrFail($id)->createToken('test device', ['mobile'])->plainTextToken;
+    }
+
+    private function headersFor(string $token): array
+    {
+        return ['Authorization' => 'Bearer '.$token];
+    }
+}

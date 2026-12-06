@@ -14,6 +14,11 @@ return [
     |
     */
 
+    'stripe' => [
+        'secret' => env('STRIPE_SECRET'),
+        'version' => env('STRIPE_API_VERSION', '2024-06-20'),
+    ],
+
     'solo_share' => [
         'app_store_url' => env('SOLO_APP_STORE_URL'),
     ],
