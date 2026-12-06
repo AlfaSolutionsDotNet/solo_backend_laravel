@@ -1,0 +1,84 @@
+<?php
+
+namespace Tests\Feature;
+
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Tests\TestCase;
+
+class ShareLinkTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config([
+            'app.key' => 'base64:'.base64_encode(str_repeat('t', 32)),
+            'database.default' => 'sqlite',
+            'database.connections.sqlite.database' => ':memory:',
+        ]);
+        DB::purge('sqlite');
+        Schema::create('users', function (Blueprint $table) {
+            $table->id();
+            $table->string('full_name');
+            $table->boolean('is_block')->default(false);
+        });
+        Schema::create('posts', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('user_id');
+            $table->string('desc');
+            $table->boolean('is_restricted')->default(false);
+        });
+        DB::table('users')->insert(['id' => 42, 'full_name' => 'Example Name']);
+        DB::table('posts')->insert(['id' => 73, 'user_id' => 42, 'desc' => 'An example post']);
+    }
+
+    public function test_links_are_opaque_and_resolve_to_the_right_target(): void
+    {
+        foreach (['post' => 73, 'profile' => 42] as $type => $id) {
+            $token = $this->issue($type, $id);
+            $this->assertMatchesRegularExpression('/^[A-Za-z0-9_-]{32,512}$/', $token);
+            $this->assertNotSame($token, $this->issue($type, $id));
+            $this->getJson('/api/share-links/'.$token)->assertOk()
+                ->assertExactJson(compact('type', 'id'));
+            $this->get('/share/'.$token)->assertOk()
+                ->assertSee('solo://open/share/'.$token)
+                ->assertSee('Open in SOLO')
+                ->assertDontSee('post_id=')
+                ->assertDontSee('user_id=');
+        }
+    }
+
+    public function test_removed_restricted_and_blocked_targets_cannot_be_shared_or_opened(): void
+    {
+        $post = $this->issue('post', 73);
+        $profile = $this->issue('profile', 42);
+        DB::table('posts')->where('id', 73)->update(['is_restricted' => true]);
+        $this->postJson('/api/share-links', ['type' => 'post', 'id' => 73])->assertNotFound();
+        $this->getJson('/api/share-links/'.$post)->assertNotFound();
+        $this->get('/share/'.$post)->assertNotFound()->assertDontSee('An example post');
+        DB::table('posts')->where('id', 73)->update(['is_restricted' => false]);
+        DB::table('users')->where('id', 42)->update(['is_block' => true]);
+        $this->getJson('/api/share-links/'.$post)->assertNotFound();
+        $this->getJson('/api/share-links/'.$profile)->assertNotFound();
+        DB::table('users')->where('id', 42)->delete();
+        $this->get('/share/'.$profile)->assertNotFound()->assertSee('Link unavailable');
+    }
+
+    public function test_tampered_and_unrelated_tokens_cannot_be_resolved(): void
+    {
+        $token = $this->issue('profile', 42);
+        $modified = ($token[0] === 'A' ? 'B' : 'A').substr($token, 1);
+        $unrelated = rtrim(strtr(Crypt::encryptString('profile:42'), '+/', '-_'), '=');
+        $this->getJson('/api/share-links/'.$modified)->assertNotFound();
+        $this->getJson('/api/share-links/'.$unrelated)->assertNotFound();
+        $this->postJson('/api/share-links', ['type' => 'room', 'id' => 42])->assertUnprocessable();
+        $this->get('/share?post_id=73')->assertOk();
+    }
+
+    private function issue(string $type, int $id): string
+    {
+        return $this->postJson('/api/share-links', compact('type', 'id'))->assertCreated()->json('token');
+    }
+}

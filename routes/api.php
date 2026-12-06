@@ -11,8 +11,13 @@ use App\Http\Controllers\ReelController;
 use App\Http\Controllers\RoomController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\UserController;
-use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\ShareLinkController;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Route;
+
+Route::post('share-links', [ShareLinkController::class, 'create']);
+Route::get('share-links/{token}', [ShareLinkController::class, 'resolve']);
+
 
 /*
 |--------------------------------------------------------------------------

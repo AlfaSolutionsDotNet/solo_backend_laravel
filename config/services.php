@@ -14,6 +14,10 @@ return [
     |
     */
 
+    'solo_share' => [
+        'app_store_url' => env('SOLO_APP_STORE_URL'),
+    ],
+
     'apple_sign_in' => [
         'client_id' => env('APPLE_SIGN_IN_CLIENT_ID', 'com.service.solo'),
     ],

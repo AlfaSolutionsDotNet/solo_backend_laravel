@@ -13,8 +13,12 @@ use App\Http\Controllers\RestrictionController;
 use App\Http\Controllers\RoomController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\UserController;
-use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\ShareLinkController;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/share/{token}', [ShareLinkController::class, 'show'])->where('token', '[A-Za-z0-9_-]{32,512}')->middleware('throttle:60,1');
+
 
 
 

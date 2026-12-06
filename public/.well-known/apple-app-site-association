@@ -3,6 +3,13 @@
     "apps": [],
     "details": [
       {
+        "appID": "DSTCD23XTU.com.service.solo",
+        "paths": [
+          "/app_backend/share/*",
+          "/share/*"
+        ]
+      },
+      {
         "appID": "DSTCD23XTU.com.services.solo",
         "paths": [
           "/share*",
