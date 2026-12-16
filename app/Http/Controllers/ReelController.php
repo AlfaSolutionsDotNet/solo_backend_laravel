@@ -14,6 +14,7 @@ use App\Models\ReelComment;
 use App\Models\Report;
 use App\Models\SavedNotification;
 use App\Models\User;
+use App\Services\ReelTimeline;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 
@@ -493,8 +494,11 @@ class ReelController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'my_user_id' => 'required|exists:users,id',
-            'type' => 'required|numeric',
-            'limit' => 'required|integer|min:1',
+            'type' => 'required|integer|in:0,1',
+            'timeline' => 'sometimes|boolean',
+            'cursor' => 'nullable|string|max:512',
+            'start' => 'nullable|integer|min:0',
+            'limit' => 'required|integer|min:1|max:100',
         ]);
 
         if ($validator->fails()) {
@@ -509,21 +513,20 @@ class ReelController extends Controller
             return response()->json(['status' => false, 'message' => 'User Not Found.']);
         }
 
-        $blockUserIds = explode(',', $user->block_user_ids);
+        $following = (int) $request->type === Constants::followingReel;
+        if ($request->boolean('timeline')) {
+            return response()->json(ReelTimeline::page(
+                $user, $following, (int) $request->limit, $request->input('cursor')
+            ));
+        }
 
+        // Older clients still fetch video posts separately and expect flat reels.
         $reelsQuery = Reel::with('user')
-            ->whereNotIn('user_id', $blockUserIds)
-            ->whereRelation('user', 'is_block', Constants::unblocked);
-
-        if ($request->type == Constants::forYouReel) {
-            $reelsQuery = $reelsQuery->inRandomOrder();
-        } elseif ($request->type == Constants::followingReel) {
-            $followingUserIds = FollowingList::where('my_user_id', $request->my_user_id)
-                ->pluck('user_id')
-                ->toArray();
-            $reelsQuery = $reelsQuery->whereIn('user_id', $followingUserIds)->skip($request->start)->take($request->limit);
-        } else {
-            return response()->json(['status' => false, 'message' => 'Invalid "type" provided.']);
+            ->whereNotIn('user_id', array_filter(explode(',', $user->block_user_ids ?? '')))
+            ->whereRelation('user', 'is_block', Constants::unblocked)
+            ->orderByDesc('created_at')->orderByDesc('id')->skip((int) $request->start);
+        if ($following) {
+            $reelsQuery->whereIn('user_id', FollowingList::select('user_id')->where('my_user_id', $user->id));
         }
 
         $reels = $reelsQuery->take($request->limit)->get();
