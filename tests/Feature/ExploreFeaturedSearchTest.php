@@ -126,6 +126,21 @@ class ExploreFeaturedSearchTest extends TestCase
         $this->assertSame(1, DB::table('posts')->where('id', 1)->value('is_paid'));
     }
 
+    public function test_mismatched_checkout_modes_stop_before_contacting_stripe(): void
+    {
+        $this->insertPost(1, 0, '2026-11-26 10:00:00');
+        config(['services.stripe.secret' => 'sk_test_fixture']);
+        $request = Request::create('/api/createPaymentSheet', 'POST', [
+            'post_id' => 1, 'purpose' => 'featured_post', 'scopes' => 'city',
+            'amount' => '1.0', 'stripe_mode' => 'live',
+        ]);
+        $request->setUserResolver(fn () => (object) ['id' => 2]);
+        $response = (new \App\Http\Controllers\StripePaymentController())->createPaymentSheet($request);
+        $this->assertSame(409, $response->status());
+        $this->assertSame('stripe_mode_mismatch', $response->getData()->code);
+        $this->assertSame(0, DB::table('featured_placements')->count());
+    }
+
     public function test_underpayment_never_activates_a_post(): void
     {
         $this->insertPost(1, 0, '2026-11-26 10:00:00');

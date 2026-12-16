@@ -21,6 +21,7 @@ class StripePaymentController extends Controller
             'scopes' => 'required_unless:purpose,profile_verification|string|max:40',
             'amount' => 'required|numeric|min:1',
             'currency' => 'sometimes|in:usd',
+            'stripe_mode' => 'sometimes|in:test,live',
             'purpose' => 'sometimes|in:profile_verification,featured_post',
         ]);
         $purpose = $data['purpose'] ?? 'featured_post';
@@ -33,17 +34,27 @@ class StripePaymentController extends Controller
             abort_if($post->is_paid, 409, 'This post is already featured.');
             $metadata = ['solo_post_id' => (string) $post->id, 'solo_scopes' => $data['scopes']];
         }
+        $secret = config('services.stripe.secret');
+        if (isset($data['stripe_mode']) && $secret && !str_starts_with($secret, 'sk_'.$data['stripe_mode'].'_')
+            && !str_starts_with($secret, 'rk_'.$data['stripe_mode'].'_')) {
+            return response()->json(['code' => 'stripe_mode_mismatch',
+                'message' => 'App and server payment modes do not match.'], 409);
+        }
         $stripe = $this->stripe();
         try {
-            $customer = $stripe->customers->create();
-            $ephemeral = $stripe->ephemeralKeys->create(
-                ['customer' => $customer->id],
-                ['stripe_version' => config('services.stripe.version')]
-            );
+            // Featured purchases are one-time card payments without saved cards.
+            $customer = $ephemeral = null;
+            if ($purpose === 'profile_verification') {
+                $customer = $stripe->customers->create();
+                $ephemeral = $stripe->ephemeralKeys->create(
+                    ['customer' => $customer->id],
+                    ['stripe_version' => config('services.stripe.version')]
+                );
+            }
             $intent = $stripe->paymentIntents->create([
                 'amount' => $amount,
                 'currency' => 'usd',
-                'customer' => $customer->id,
+                ...($customer ? ['customer' => $customer->id] : []),
                 'payment_method_types' => ['card'],
                 'metadata' => $metadata + [
                     'solo_user_id' => (string) $request->user()->id,
@@ -54,12 +65,17 @@ class StripePaymentController extends Controller
             return response()->json([
                 'paymentIntent' => $intent->client_secret,
                 'paymentIntentId' => $intent->id,
-                'ephemeralKey' => $ephemeral->secret,
-                'customer' => $customer->id,
+                'livemode' => $intent->livemode,
+                'ephemeralKey' => $ephemeral?->secret,
+                'customer' => $customer?->id,
                 'amount' => $amount / 100,
                 'currency' => 'usd',
             ]);
         } catch (ApiErrorException $e) {
+            logger()->warning('Stripe checkout creation failed', [
+                'type' => get_class($e), 'stripe_code' => $e->getStripeCode(),
+                'request_id' => $e->getRequestId(), 'http_status' => $e->getHttpStatus(),
+            ]);
             return response()->json(['message' => 'Payments are temporarily unavailable.'], 503);
         }
     }
