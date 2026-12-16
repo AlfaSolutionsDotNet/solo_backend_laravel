@@ -9,7 +9,7 @@
 ## Acceptance check in Stripe test mode
 
 - Upload a public photo or video with a category and location. Purchase City and Country. Verify the confirmation appears after activation, and both matching location levels show the post in a large square. Check that State and World grant no paid priority. An unfiltered location means World.
-- Feature a second post at the same level. Observe the first large square for two 10-second turns. Refresh to start a newly shuffled order. Each candidate should appear once per cycle. Actual impressions depend on viewer behavior.
+- Feature a second post at the same level. Observe the first large square for two one-minute turns. Refresh to start a newly shuffled order. Each candidate should appear once per cycle. Actual impressions depend on viewer behavior.
 - Check the wrong city and category, and search a caption keyword. Keyword results must stay newest first.
 - Close the app after payment and verify successful webhook delivery activates the placement exactly once. A cancelled checkout should have no placement.
 - At 24 hours after activation the post loses priority. It can still appear in a large square based on likes and comments. Confirm the public post remains searchable.

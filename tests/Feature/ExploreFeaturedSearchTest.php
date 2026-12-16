@@ -105,6 +105,53 @@ class ExploreFeaturedSearchTest extends TestCase
         FeaturedPlacement::activate(2, 1, $intent);
     }
 
+    public function test_all_purchased_levels_match_picker_paths_and_phone_abbreviations(): void
+    {
+        $levels = ['world' => 2000, 'country' => 1000, 'state' => 500, 'city' => 100];
+        $expected = array_fill_keys(array_keys($levels), []);
+        for ($mask = 1; $mask <= 15; $mask++) {
+            $this->insertPost($mask, 0, '2026-11-20 11:00:00', ' Boston ');
+            DB::table('posts')->where('id', $mask)->update([
+                'country' => ['United States of America', 'US', 'United States'][$mask % 3],
+                'state' => $mask % 2 ? ' MA ' : 'Massachusetts',
+            ]);
+            $scopes = [];
+            foreach (array_keys($levels) as $bit => $level) {
+                if ($mask & (1 << $bit)) {
+                    $expected[$level][] = $mask;
+                    $scopes[] = $level;
+                }
+            }
+            FeaturedPlacement::activate(2, $mask, (object) [
+                'id' => 'pi_scope_'.$mask, 'status' => 'succeeded', 'currency' => 'usd',
+                'amount_received' => array_sum(array_intersect_key($levels, array_flip($scopes))),
+                'metadata' => (object) ['solo_user_id' => '2', 'solo_post_id' => (string) $mask,
+                    'solo_purpose' => 'featured_post', 'solo_scopes' => implode(',', $scopes)],
+            ]);
+        }
+        $params = ['user_id' => '1', 'limit' => '4', 'start' => '0', 'include_squares' => '1',
+            'interest_ids' => ['7']];
+        $country = ['country' => 'United States', 'countryIso' => 'US'];
+        $state = $country + ['state' => 'Massachusetts', 'stateIso' => 'MA'];
+        $city = $state + ['city' => 'boston'];
+        $fetch = fn ($filters) => (new PostController())->explorePosts(new Request($filters + $params))->getData(true);
+        foreach (['world' => [], 'country' => $country, 'state' => $state, 'city' => $city] as $level => $filters) {
+            $response = $fetch($filters);
+            $this->assertEqualsCanonicalizing($expected[$level], array_column($response['squares'], 'id'), $level);
+            $this->assertSame(4, count($response['data']));
+            $this->assertSame([], $fetch(['interest_ids' => ['8']] + $filters)['squares']);
+        }
+        $this->assertSame([], $fetch(['city' => 'Cambridge'] + $state)['squares']);
+        $this->assertSame([], $fetch(['state' => 'New York', 'stateIso' => 'NY'] + $country)['squares']);
+        $this->assertSame([], $fetch(['country' => 'Canada', 'countryIso' => 'CA'] + $state)['data']);
+        $this->assertSame([15, 14, 13, 12], array_column($fetch(['keyword' => 'quartz'] + $city)['data'], 'id'));
+        Carbon::setTestNow('2026-11-27 12:00:00');
+        foreach ([[], $country, $state, $city] as $filters) {
+            $this->assertSame([], $fetch($filters)['squares']);
+            $this->assertCount(4, $fetch($filters)['data']);
+        }
+    }
+
     public function test_signed_payment_notification_recovers_an_interrupted_checkout_once(): void
     {
         $this->insertPost(1, 0, '2026-11-20 12:00:00');

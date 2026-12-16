@@ -829,6 +829,8 @@ public function explorePosts(Request $request)
         'zip_code' => 'nullable|string|max:20',
         'city' => 'nullable|string|max:100',
         'state' => 'nullable|string|max:100',
+        'stateIso' => 'nullable|string|max:12',
+        'countryIso' => 'nullable|string|max:3',
         'country' => 'nullable|string|max:100',
         'interest_ids' => 'nullable|array|min:1',
         'interest_ids.*' => 'integer',
@@ -912,21 +914,39 @@ public function explorePosts(Request $request)
         $baseQuery->whereRaw("$haversine < ?", [$radius]);
     }
 
-    // LOCATION PRIORITY FETCH
+    // The phone geocoder may store an abbreviation while the picker sends
+    // a full name and ISO code. Keep each level ANDed with its parents.
     $allPostsQuery = clone $baseQuery;
-
-    foreach (['zip_code', 'city', 'state', 'country'] as $field) {
-        if ($request->filled($field)) {
-            $allPostsQuery->where($field, $request->input($field));
+    $scope = 'world';
+    foreach (['country', 'state', 'city'] as $level) {
+        $names = [$request->input($level)];
+        if ($level !== 'city') {
+            $names[] = $request->input($level.'Iso');
         }
+        $names = array_values(array_unique(array_map(
+            fn ($value) => mb_strtolower(trim($value)), array_filter($names, 'filled')
+        )));
+        if (!$names) {
+            continue;
+        }
+        if ($level === 'country' && array_intersect($names, ['us', 'usa', 'united states', 'united states of america'])) {
+            $names = ['us', 'usa', 'united states', 'united states of america'];
+        }
+        $scope = $level;
+        $allPostsQuery->whereIn(\Illuminate\Support\Facades\DB::raw("LOWER(TRIM(posts.$level))"), $names);
+    }
+    if ($request->filled('zip_code')) {
+        $allPostsQuery->where('zip_code', $request->input('zip_code'));
+        $scope = 'city';
+    }
+    if ($request->filled(['latitude', 'longitude', 'radius'])) {
+        $scope = 'city';
     }
 
     // Keep the chronological cursor independent of extra grid candidates.
     $squares = [];
     $popular = [];
     if ($request->boolean('include_squares') && !$start && !$request->filled('keyword')) {
-        $scope = $request->filled('city') || $request->filled('zip_code') || $request->filled('radius')
-            ? 'city' : ($request->filled('state') ? 'state' : ($request->filled('country') ? 'country' : 'world'));
         $now = now();
         $squares = (clone $allPostsQuery)->where('is_paid', 1)
             ->where(function ($query) use ($scope, $now) {
@@ -948,15 +968,6 @@ public function explorePosts(Request $request)
         ->offset($start)
         ->limit($limit)
         ->get();
-
-    // If country is provided but no posts found → return empty
-    if ($request->filled('country') && $allPosts->isEmpty()) {
-        return response()->json([
-            'status' => true,
-            'message' => 'No posts found for the selected country',
-            'data' => [],
-        ]);
-    }
 
     return response()->json([
         'status' => true,
