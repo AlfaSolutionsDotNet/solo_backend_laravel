@@ -7,7 +7,7 @@ use Tests\TestCase;
 
 class ChildSafetyDocumentTest extends TestCase
 {
-    public function test_settings_link_tracks_only_published_https_destinations(): void
+    public function test_settings_link_serves_published_html_from_the_admin_editor(): void
     {
         config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:']);
         DB::purge('sqlite');
@@ -16,18 +16,16 @@ class ChildSafetyDocumentTest extends TestCase
         $path = '/documents/child-safety-standards';
         $this->get($path)->assertNotFound();
         $this->withSession(['user_name' => 'viewer', 'user_type' => 2]);
-        $this->post($path, ['url' => 'https://example.org'])->assertForbidden();
+        $this->post($path, ['content' => '<p>Unauthorized</p>'])->assertForbidden();
         $this->withSession(['user_name' => 'admin', 'user_type' => 1]);
-        $this->get($path.'/edit')->assertOk()->assertSee('Public HTTPS URL');
-        $this->post($path, ['url' => 'http://example.org/safety', 'published' => 1])
-            ->assertSessionHasErrors('url');
-        $this->get($path)->assertNotFound();
+        $this->get($path.'/edit')->assertOk()->assertSee('summernote-simple')->assertSee('name="content"', false);
 
-        foreach (['https://example.org/safety', 'https://example.org/updated'] as $url) {
-            $this->post($path, ['url' => $url, 'published' => 1])->assertRedirect($path.'/edit');
-            $this->get($path)->assertRedirect($url);
+        foreach (['<p>Standards</p>', '<p><strong>Updated standards</strong></p>'] as $html) {
+            $this->post($path, ['content' => $html, 'published' => 1])->assertRedirect($path.'/edit');
+            $this->get($path)->assertOk()->assertSee('Child Safety Standards')->assertSee($html, false);
+            $this->get($path.'/edit')->assertOk()->assertSee($html);
         }
-        $this->post($path, ['url' => $url])->assertRedirect($path.'/edit');
+        $this->post($path, ['content' => $html])->assertRedirect($path.'/edit');
         $this->get($path)->assertNotFound();
     }
 }

@@ -86,10 +86,8 @@ class PagesController extends Controller
         ]); 
     }
 
-    public const CHILD_SAFETY = 'child-safety-standards';
-
     public const DOCUMENTS = [
-        self::CHILD_SAFETY => 'Child Safety Standards',
+        'child-safety-standards' => 'Child Safety Standards',
         'community-guidelines' => 'Community Guidelines',
         'copyright-ip-policy' => 'Copyright / IP Policy',
         'payment-terms' => 'Payment Terms',
@@ -106,15 +104,7 @@ class PagesController extends Controller
     public function saveDocument(Request $request, string $slug)
     {
         abort_unless(isset(self::DOCUMENTS[$slug]), 404);
-        $rules = ['content' => 'nullable|string', 'published' => 'nullable|boolean'];
-        if ($slug === self::CHILD_SAFETY) {
-            $rules['url'] = ['required', 'string', 'max:2048', 'url', 'starts_with:https://',
-                'not_in:'.route('documents.show', $slug)];
-        }
-        $data = $request->validate($rules);
-        if ($slug === self::CHILD_SAFETY) {
-            $data['content'] = $data['url'];
-        }
+        $data = $request->validate(['content' => 'nullable|string', 'published' => 'nullable|boolean']);
         DB::table('legal_documents')->updateOrInsert(['slug' => $slug], [
             'content' => $data['content'] ?? '',
             'published' => $request->boolean('published'),
@@ -128,9 +118,6 @@ class PagesController extends Controller
         abort_unless(isset(self::DOCUMENTS[$slug]), 404);
         $document = DB::table('legal_documents')->where('slug', $slug)->where('published', true)->first();
         abort_unless($document && trim($document->content) !== '', 404);
-        if ($slug === self::CHILD_SAFETY) {
-            return redirect()->away($document->content, 302, ['Cache-Control' => 'no-store']);
-        }
         return response('<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="utf-8"><title>'.e(self::DOCUMENTS[$slug]).'</title></head><body><h1>'.e(self::DOCUMENTS[$slug]).'</h1><div>'.$document->content.'</div></body></html>')->header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; base-uri 'none'; form-action 'none'");
     }
 
