@@ -2,9 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\FeaturedPlacement;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Stripe\Exception\ApiErrorException;
 use Stripe\StripeClient;
+use Stripe\Webhook;
+use Stripe\Exception\SignatureVerificationException;
 
 class StripePaymentController extends Controller
 {
@@ -13,13 +17,22 @@ class StripePaymentController extends Controller
     public function createPaymentSheet(Request $request)
     {
         $data = $request->validate([
+            'post_id' => 'required_unless:purpose,profile_verification|integer',
+            'scopes' => 'required_unless:purpose,profile_verification|string|max:40',
             'amount' => 'required|numeric|min:1',
             'currency' => 'sometimes|in:usd',
             'purpose' => 'sometimes|in:profile_verification,featured_post',
         ]);
         $purpose = $data['purpose'] ?? 'featured_post';
-        $amount = $purpose === 'profile_verification'
-            ? self::PROFILE_AMOUNT : (int) round($data['amount'] * 100);
+        $amount = self::PROFILE_AMOUNT;
+        $metadata = [];
+        if ($purpose === 'featured_post') {
+            $amount = FeaturedPlacement::price($data['scopes']);
+            abort_unless($amount === (int) round($data['amount'] * 100), 422, 'Placement price changed.');
+            $post = FeaturedPlacement::eligible($request->user()->id, $data['post_id'], $data['scopes']);
+            abort_if($post->is_paid, 409, 'This post is already featured.');
+            $metadata = ['solo_post_id' => (string) $post->id, 'solo_scopes' => $data['scopes']];
+        }
         $stripe = $this->stripe();
         try {
             $customer = $stripe->customers->create();
@@ -32,7 +45,7 @@ class StripePaymentController extends Controller
                 'currency' => 'usd',
                 'customer' => $customer->id,
                 'payment_method_types' => ['card'],
-                'metadata' => [
+                'metadata' => $metadata + [
                     'solo_user_id' => (string) $request->user()->id,
                     'solo_purpose' => $purpose,
                 ],
@@ -49,6 +62,43 @@ class StripePaymentController extends Controller
         } catch (ApiErrorException $e) {
             return response()->json(['message' => 'Payments are temporarily unavailable.'], 503);
         }
+    }
+
+    // Complete a paid placement even if the app closes during checkout.
+    public function featuredWebhook(Request $request)
+    {
+        $secret = config('services.stripe.featured_webhook_secret');
+        abort_unless($secret, 503);
+        try {
+            $event = Webhook::constructEvent($request->getContent(), $request->header('Stripe-Signature', ''), $secret);
+        } catch (SignatureVerificationException | \UnexpectedValueException $e) {
+            return response()->noContent(400);
+        }
+        if ($event->type === 'payment_intent.succeeded') {
+            $intent = $event->data->object;
+            $meta = $intent->metadata;
+            if (($meta->solo_purpose ?? null) === 'featured_post' && isset($meta->solo_post_id)
+                && !DB::table('featured_placements')->where('payment_intent', $intent->id)->exists()) {
+                FeaturedPlacement::activate((int) $meta->solo_user_id, (int) $meta->solo_post_id, $intent);
+            }
+        }
+        return response()->noContent();
+    }
+
+    public function confirmFeatured(Request $request)
+    {
+        $data = $request->validate([
+            'post_id' => 'required|integer',
+            'payment_intent' => 'required|string|max:255|starts_with:pi_',
+        ]);
+        try {
+            $intent = $this->stripe()->paymentIntents->retrieve($data['payment_intent']);
+        } catch (ApiErrorException $e) {
+            return response()->json(['status' => false, 'message' => 'Payment could not be confirmed.'], 409);
+        }
+        $post = FeaturedPlacement::activate($request->user()->id, $data['post_id'], $intent);
+        return response()->json(['status' => $post->is_paid, 'post_id' => $post->id,
+            'featured_until' => $post->featured_until]);
     }
 
     public function confirmProfileVerification(Request $request)

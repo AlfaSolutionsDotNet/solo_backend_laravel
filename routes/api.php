@@ -39,6 +39,8 @@ Route::get('share-links/{token}', [ShareLinkController::class, 'resolve']);
 
 
 
+Route::post('stripe/featured', [StripePaymentController::class, 'featuredWebhook']);
+Route::post('confirmFeatured', [StripePaymentController::class, 'confirmFeatured'])->middleware('checkHeader');
 Route::post('createPaymentSheet', [StripePaymentController::class, 'createPaymentSheet'])->middleware('checkHeader');
 
 // Route::post('fetchUserList', [UserController::class, 'fetchUserList'])->middleware('checkHeader');

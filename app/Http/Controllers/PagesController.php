@@ -12,13 +12,13 @@ class PagesController extends Controller
     function privacyPolicy()
     {
         $data = Pages::first();
-        return $data->privacy;
+        return $this->renderDocument('Privacy Policy', $data->privacy);
     }
 
     function termsOfUse()
     {
         $data = Pages::first();
-        return $data->termsofuse;
+        return $this->renderDocument('Terms of Use', $data->termsofuse);
     }
 
     function viewTerms()
@@ -118,7 +118,14 @@ class PagesController extends Controller
         abort_unless(isset(self::DOCUMENTS[$slug]), 404);
         $document = DB::table('legal_documents')->where('slug', $slug)->where('published', true)->first();
         abort_unless($document && trim($document->content) !== '', 404);
-        return response('<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="utf-8"><title>'.e(self::DOCUMENTS[$slug]).'</title></head><body><h1>'.e(self::DOCUMENTS[$slug]).'</h1><div>'.$document->content.'</div></body></html>')->header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; base-uri 'none'; form-action 'none'");
+        return $this->renderDocument(self::DOCUMENTS[$slug], $document->content, true);
+    }
+
+    private function renderDocument(string $title, ?string $content, bool $showHeading = false)
+    {
+        abort_if(trim((string) $content) === '', 404);
+        return response()->view('pages.publicDocument', compact('title', 'content', 'showHeading'))
+            ->header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; base-uri 'none'; form-action 'none'");
     }
 
 }

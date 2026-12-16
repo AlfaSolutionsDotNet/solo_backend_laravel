@@ -97,7 +97,7 @@ class PostController extends Controller
             'thumbnail' => 'nullable|array',
             'thumbnail.*' => 'file|mimes:jpeg,png',
             'audio_waves' => 'nullable|string',
-            'is_paid' => 'nullable|boolean',
+            'is_paid' => 'nullable|in:0',
             'zip_code' => 'nullable|string',
             'country' => 'nullable|string',
             'state' => 'nullable|string',
@@ -135,8 +135,7 @@ class PostController extends Controller
         $post->link_preview_json = $request->link_preview_json;
         $post->interest_ids = $request->interest_ids;
         
-        // Save is_paid as 1 or 0 (no expiry column needed)
-        $post->is_paid = $request->has('is_paid') ? (bool) $request->is_paid : false;
+        $post->is_paid = false;
         
         $post->zip_code = $request->zip_code;
         $post->country = $request->country;
@@ -187,7 +186,7 @@ class PostController extends Controller
             'tags' => 'nullable|string',
             'link_preview_json' => 'nullable|string',
             'interest_ids' => 'nullable',
-            'is_paid' => 'nullable|boolean',
+            'is_paid' => 'nullable|in:0',
             'zip_code' => 'nullable|string',
             'country' => 'nullable|string',
             'state' => 'nullable|string',
@@ -216,7 +215,6 @@ class PostController extends Controller
             'tags',
             'link_preview_json',
             'interest_ids',
-            'is_paid',
             'zip_code',
             'country',
             'state',
@@ -923,6 +921,26 @@ public function explorePosts(Request $request)
         }
     }
 
+    // Keep the chronological cursor independent of extra grid candidates.
+    $squares = [];
+    $popular = [];
+    if ($request->boolean('include_squares') && !$start && !$request->filled('keyword')) {
+        $scope = $request->filled('city') || $request->filled('zip_code') || $request->filled('radius')
+            ? 'city' : ($request->filled('state') ? 'state' : ($request->filled('country') ? 'country' : 'world'));
+        $now = now();
+        $squares = (clone $allPostsQuery)->where('is_paid', 1)
+            ->where(function ($query) use ($scope, $now) {
+                $query->where(function ($legacy) use ($now) {
+                    $legacy->whereNull('featured_until')->where('created_at', '>', $now->copy()->subHours(24));
+                })->orWhereIn('id', function ($active) use ($scope, $now) {
+                    $active->select('post_id')->from('featured_placements')
+                        ->where('expires_at', '>', $now)->whereRaw('FIND_IN_SET(?, scopes) > 0', [$scope]);
+                });
+            })->get()->shuffle()->values();
+        $popular = (clone $allPostsQuery)->orderByDesc('likes_count')
+            ->orderByDesc('comments_count')->orderByDesc('id')->limit(5)->get();
+    }
+
     // Fetch one page from the complete filtered result set.
     $allPosts = $allPostsQuery
         ->orderBy('created_at', 'desc')
@@ -944,6 +962,9 @@ public function explorePosts(Request $request)
         'status' => true,
         'message' => 'Explore posts fetched successfully',
         'data' => $allPosts,
+        'squares' => $squares,
+        'popular' => $popular,
+        'server_time' => now()->toIso8601String(),
     ]);
 }
 

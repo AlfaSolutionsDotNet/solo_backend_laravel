@@ -16,6 +16,7 @@ return [
 
     'stripe' => [
         'secret' => env('STRIPE_SECRET'),
+        'featured_webhook_secret' => env('STRIPE_FEATURED_WEBHOOK_SECRET'),
         'version' => env('STRIPE_API_VERSION', '2024-06-20'),
     ],
 

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Controllers\PostController;
+use App\Services\FeaturedPlacement;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -20,8 +21,9 @@ class ExploreFeaturedSearchTest extends TestCase
             return in_array((string) $id, explode(',', (string) $list), true) ? 1 : 0;
         }, 2);
         $db->statement('CREATE TABLE users (id INTEGER PRIMARY KEY, is_block INTEGER, block_user_ids TEXT)');
-        $db->statement('CREATE TABLE posts (id INTEGER PRIMARY KEY, user_id INTEGER, `desc` TEXT, tags TEXT, interest_ids TEXT, is_restricted INTEGER, is_paid INTEGER, city TEXT, state TEXT, country TEXT, zip_code TEXT, created_at TEXT, updated_at TEXT)');
+        $db->statement('CREATE TABLE posts (id INTEGER PRIMARY KEY, user_id INTEGER, `desc` TEXT, tags TEXT, interest_ids TEXT, is_restricted INTEGER, is_paid INTEGER, likes_count INTEGER DEFAULT 0, comments_count INTEGER DEFAULT 0, city TEXT, state TEXT, country TEXT, zip_code TEXT, created_at TEXT, updated_at TEXT)');
         $db->statement('CREATE TABLE post_contents (id INTEGER PRIMARY KEY, post_id INTEGER, content_type INTEGER)');
+        (require database_path('migrations/2026_12_15_000000_add_featured_placements.php'))->up();
         $db->insert("INSERT INTO users VALUES (1, 0, ''), (2, 0, '')");
         Carbon::setTestNow(Carbon::parse('2026-11-26 12:00:00'));
     }
@@ -60,6 +62,85 @@ class ExploreFeaturedSearchTest extends TestCase
         $expired = (new PostController())->explorePosts(new Request($params))->getData(true);
         $this->assertSame([4, 3, 2, 1], array_column($expired['data'], 'id'));
         $this->assertEquals([false, false, false, false], array_column($expired['data'], 'is_paid')); 
+    }
+
+    public function test_activation_is_scoped_idempotent_and_lasts_24_hours_from_confirmation(): void
+    {
+        $this->insertPost(1, 0, '2026-11-20 12:00:00');
+        $this->insertPost(2, 0, '2026-11-26 11:00:00');
+        $this->insertPost(3, 0, '2026-11-24 11:00:00');
+        DB::table('posts')->where('id', 3)->update(['likes_count' => 100]);
+        $intent = (object) [
+            'id' => 'pi_test', 'status' => 'succeeded', 'currency' => 'usd', 'amount_received' => 2100,
+            'metadata' => (object) ['solo_user_id' => '2', 'solo_post_id' => '1',
+                'solo_purpose' => 'featured_post', 'solo_scopes' => 'city,world'],
+        ];
+        $params = ['user_id' => 1, 'limit' => 4, 'start' => 0, 'include_squares' => 1];
+        $fetch = fn ($filters) => (new PostController())->explorePosts(new Request($filters + $params))->getData(true);
+        $this->assertSame([], $fetch([])['squares']);
+        $this->assertSame(3, $fetch([])['popular'][0]['id']);
+        $post = FeaturedPlacement::activate(2, 1, $intent);
+        $this->assertTrue($post->is_paid);
+        $this->insertPost(4, 0, '2026-11-23 11:00:00', 'Other');
+        $this->insertPost(5, 0, '2026-11-22 11:00:00', 'Other');
+        $this->assertSame([2, 3, 4, 5], array_column($fetch([])['data'], 'id'));
+        $this->assertSame(1, $fetch(['start' => 4])['data'][0]['id']);
+        $this->assertSame([], $fetch(['start' => 4])['squares']);
+        $this->assertSame(1, $fetch([])['squares'][0]['id']);
+        $this->assertSame([], $fetch(['city' => 'London'])['squares']);
+        $this->assertSame([], $fetch(['interest_ids' => [8]])['squares']);
+        DB::table('posts')->update(['state' => 'MA']);
+        $this->assertSame([], $fetch(['state' => 'MA'])['squares']);
+        $city = ['city' => 'Boston', 'interest_ids' => [7]];
+        Carbon::setTestNow('2026-11-27 11:59:59');
+        $again = FeaturedPlacement::activate(2, 1, $intent);
+        $this->assertEquals($post->featured_until, $again->featured_until);
+        $this->assertSame(1, $fetch($city)['squares'][0]['id']);
+        Carbon::setTestNow('2026-11-27 12:00:00');
+        $this->assertSame([], $fetch($city)['squares']);
+        $search = $fetch($city + ['keyword' => 'quartz', 'limit' => 5]);
+        $this->assertSame([2, 3, 1], array_column($search['data'], 'id'));
+        $this->assertFalse($search['data'][2]['is_paid']);
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\HttpException::class);
+        FeaturedPlacement::activate(2, 1, $intent);
+    }
+
+    public function test_signed_payment_notification_recovers_an_interrupted_checkout_once(): void
+    {
+        $this->insertPost(1, 0, '2026-11-20 12:00:00');
+        config(['services.stripe.featured_webhook_secret' => 'test_secret']);
+        $body = json_encode(['type' => 'payment_intent.succeeded', 'object' => 'event',
+            'data' => ['object' => ['object' => 'payment_intent', 'id' => 'pi_test',
+                'status' => 'succeeded', 'currency' => 'usd', 'amount_received' => 100,
+                'metadata' => ['solo_user_id' => '2', 'solo_post_id' => '1',
+                    'solo_purpose' => 'featured_post', 'solo_scopes' => 'city']]]]);
+        $time = time();
+        $signature = 't='.$time.',v1='.hash_hmac('sha256', $time.'.'.$body, 'test_secret');
+        $send = fn ($header) => $this->call('POST', '/api/stripe/featured', [], [], [],
+            ['HTTP_STRIPE_SIGNATURE' => $header, 'CONTENT_TYPE' => 'application/json'], $body);
+        $send('invalid')->assertStatus(400);
+        $this->assertSame(0, DB::table('featured_placements')->count());
+        $send($signature)->assertNoContent();
+        $send($signature)->assertNoContent();
+        $this->assertSame(1, DB::table('featured_placements')->count());
+        $this->assertSame(1, DB::table('posts')->where('id', 1)->value('is_paid'));
+    }
+
+    public function test_underpayment_never_activates_a_post(): void
+    {
+        $this->insertPost(1, 0, '2026-11-26 10:00:00');
+        $intent = (object) [
+            'id' => 'pi_test', 'status' => 'succeeded', 'currency' => 'usd', 'amount_received' => 100,
+            'metadata' => (object) ['solo_user_id' => '2', 'solo_post_id' => '1',
+                'solo_purpose' => 'featured_post', 'solo_scopes' => 'world'],
+        ];
+        try {
+            FeaturedPlacement::activate(2, 1, $intent);
+            $this->fail('Underpayment was accepted');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            $this->assertSame(409, $e->getStatusCode());
+        }
+        $this->assertSame(0, DB::table('featured_placements')->count());
     }
 
     private function insertPost(int $id, int $paid, string $createdAt, string $city = 'Boston', string $category = '7', int $restricted = 0): void

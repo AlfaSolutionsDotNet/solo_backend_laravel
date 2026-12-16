@@ -28,34 +28,18 @@ class Post extends Model
         'external_link',
     ];
 
-    // ========== ADD THIS ACCESSOR ==========
-    /**
-     * Get the is_paid value with 24-hour expiry check
-     * If the post is paid and created more than 24 hours ago, it becomes free
-     */
+    protected $casts = ['featured_until' => 'datetime'];
+
     public function getIsPaidAttribute($value)
     {
-        // If the post is not paid in database, return false
-        if (!$value) {
-            return false;
-        }
-        
-        // Check if 24 hours have passed since creation
-        if ($this->created_at && now()->diffInHours($this->created_at) >= 24) {
-            return false; // Expired after 24 hours
-        }
-        
-        return true; // Still paid (within 24 hours)
+        // Older purchases used the upload timestamp.
+        return (bool) $value && ($this->featured_until ?? $this->created_at?->copy()->addHours(24))?->isFuture();
     }
 
-    /**
-     * Check if the post is currently paid
-     */
     public function isPaid()
     {
-        return $this->is_paid && now()->diffInHours($this->created_at) < 24;
+        return $this->is_paid;
     }
-    // ========== END OF ADDED CODE ==========
 
     public function content()
     {
