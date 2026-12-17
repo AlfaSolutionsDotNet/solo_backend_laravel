@@ -83,6 +83,20 @@ class PostController extends Controller
         return $suggestedRooms;
     }
 
+    private function websiteRules(): array
+    {
+        return ['bail', 'nullable', 'string', static function ($attribute, $value, $fail) {
+            // Older apps submit the host and path without the protocol.
+            $url = preg_match('~^https?://~i', $value) ? $value : 'https://'.$value;
+            if (!filter_var($url, FILTER_VALIDATE_URL)
+                || !str_contains((string) parse_url($url, PHP_URL_HOST), '.')
+                || parse_url($url, PHP_URL_USER) !== null
+                || str_contains($url, '\\')) {
+                $fail('Enter a valid website link, such as https://example.com.');
+            }
+        }];
+    }
+
     private function captionRules(): array
     {
         return ['bail', 'nullable', 'string', static function ($attribute, $value, $fail) {
@@ -115,12 +129,7 @@ class PostController extends Controller
             'latitude' => 'nullable|numeric|between:-90,90',
             'longitude' => 'nullable|numeric|between:-180,180',
             'cta' => 'nullable|string',
-            'external_link' => [
-                'nullable',
-                'regex:/^(https?:\/\/)?(www\.)?[a-zA-Z0-9-]+\.[a-zA-Z]{2,}(\/.*)?$/'
-            ],
-        ], [
-            'external_link.regex' => 'The external link format is invalid.',
+            'external_link' => $this->websiteRules(),
         ]);
 
         if ($validator->fails()) {
@@ -204,12 +213,7 @@ class PostController extends Controller
             'latitude' => 'nullable|numeric|between:-90,90',
             'longitude' => 'nullable|numeric|between:-180,180',
             'cta' => 'nullable|string',
-            'external_link' => [
-                'nullable',
-                'regex:/^((((H|h)(T|t)|(F|f))(T|t)(P|p)((S|s)?))\:\/\/)?(www\.|[a-zA-Z0-9].)[a-zA-Z0-9\-\.]+\.[a-zA-Z]{2,6}(\:[0-9]{1,5})*(\/($|[a-zA-Z0-9\.\,\;\?\'\\\\\+&%#=\~_\-]+))*$/'
-            ],
-        ], [
-            'external_link.regex' => 'The external link format is invalid.',
+            'external_link' => $this->websiteRules(),
         ]);
 
         if ($validator->fails()) {

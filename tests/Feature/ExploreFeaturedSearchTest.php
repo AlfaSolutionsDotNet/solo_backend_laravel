@@ -23,6 +23,9 @@ class ExploreFeaturedSearchTest extends TestCase
         }, 2);
         $db->statement('CREATE TABLE users (id INTEGER PRIMARY KEY, is_block INTEGER, block_user_ids TEXT)');
         $db->statement('CREATE TABLE posts (id INTEGER PRIMARY KEY, user_id INTEGER, `desc` TEXT, tags TEXT, interest_ids TEXT, is_restricted INTEGER, is_paid INTEGER, likes_count INTEGER DEFAULT 0, comments_count INTEGER DEFAULT 0, city TEXT, state TEXT, country TEXT, zip_code TEXT, created_at TEXT, updated_at TEXT)');
+        foreach (['link_preview_json', 'latitude', 'longitude', 'cta', 'external_link'] as $column) {
+            DB::statement("ALTER TABLE posts ADD COLUMN $column TEXT");
+        }
         $db->statement('CREATE TABLE post_contents (id INTEGER PRIMARY KEY, post_id INTEGER, content_type INTEGER)');
         (require database_path('migrations/2026_12_15_000000_add_featured_placements.php'))->up();
         $db->insert("INSERT INTO users VALUES (1, 0, ''), (2, 0, '')");
@@ -35,11 +38,36 @@ class ExploreFeaturedSearchTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_post_ctas_accept_subdomains_on_publish_and_edit(): void
+    {
+        $controller = new PostController();
+        $publish = fn ($link) => $controller->addPost(new Request([
+            'user_id' => 2, 'desc' => 'Travel', 'cta' => 'Visit', 'external_link' => $link,
+        ]))->getData(true);
+
+        foreach ([
+            'https://cafe.hardrock.com/london/',
+            'https://travel.state.gov/en/international-travel/travel-advisories/germany.html',
+            'https://shop.example.com/visit?next=https://example.org/order#details',
+        ] as $url) {
+            foreach ([$url, substr($url, 8)] as $link) {
+                $created = $publish($link);
+                $this->assertTrue($created['status'], $link);
+                $post = Post::findOrFail($created['data']['id']);
+                $this->assertSame($link, $post->external_link);
+                $request = new Request(['external_link' => $url]);
+                $request->setUserResolver(fn () => (object) ['id' => 2]);
+                $this->assertTrue($controller->updatePost($request, $post)->getData(true)['status']);
+                $this->assertSame($url, $post->fresh()->external_link);
+            }
+        }
+        foreach (['javascript:alert(1)', 'ftp://example.org', 'https://a b.com', 'https://user@example.com', 'no-domain'] as $link) {
+            $this->assertFalse($publish($link)['status'], $link);
+        }
+    }
+
     public function test_full_caption_survives_publish_edit_feature_and_keyword_search(): void
     {
-        foreach (['link_preview_json', 'latitude', 'longitude', 'cta', 'external_link'] as $column) {
-            DB::statement("ALTER TABLE posts ADD COLUMN $column TEXT");
-        }
         $controller = new PostController();
         $caption = str_repeat('x', 552).' 🧑🏽‍🚀quartz';
         $this->assertSame(560, grapheme_strlen($caption));
