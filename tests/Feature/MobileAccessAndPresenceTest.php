@@ -44,6 +44,41 @@ class MobileAccessAndPresenceTest extends TestCase
         DB::table('posts')->insert(['id' => 1, 'user_id' => 2]);
     }
 
+    public function test_seventh_profile_interest_matches_rooms_and_randoms(): void
+    {
+        Schema::table('users', function (Blueprint $table) {
+            $table->text('interest_ids')->nullable();
+            $table->string('bio')->nullable();
+        });
+        DB::statement('CREATE TABLE rooms (id INTEGER, admin_id INTEGER, interest_ids TEXT, is_private INTEGER, total_member INTEGER)');
+        DB::statement('CREATE TABLE room_users (user_id INTEGER, room_id INTEGER)');
+        DB::statement('CREATE TABLE settings (setRoomUsersLimit INTEGER)');
+        DB::table('settings')->insert(['setRoomUsersLimit' => 10]);
+        DB::table('users')->where('id', 2)->update(['bio' => 'Test', 'interest_ids' => '7']);
+        foreach ([10, 11] as $id) {
+            DB::table('rooms')->insert(['id' => $id, 'admin_id' => 2, 'interest_ids' => '7',
+                'is_private' => 0, 'total_member' => 1]);
+        }
+        $matches = 0;
+        DB::connection()->getPdo()->sqliteCreateFunction('find_in_set', function ($id, $ids) use (&$matches) {
+            $found = in_array((string) $id, explode(',', $ids ?? ''), true);
+            $matches += (int) $found;
+            return (int) $found;
+        }, 2);
+
+        $users = app(\App\Http\Controllers\UserController::class);
+        $ids = '1,2,3,4,5,6,7';
+        $users->editProfile(new \Illuminate\Http\Request(['user_id' => 1, 'interest_ids' => $ids]));
+        $this->assertSame($ids, User::findOrFail(1)->interest_ids);
+        $request = new \Illuminate\Http\Request(['my_user_id' => 1]);
+        $this->assertSame(2, $users->fetchRandomProfile($request)->getData()->data->id);
+        $this->assertGreaterThan(0, $matches);
+        $matches = 0;
+        $rooms = app(\App\Http\Controllers\RoomController::class)->fetchSuggestedRooms($request);
+        $this->assertGreaterThan(0, $matches);
+        $this->assertEqualsCanonicalizing([10, 11], array_column($rooms->getData(true)['data'], 'id'));
+    }
+
     public function test_sensitive_mobile_routes_require_the_account_owner(): void
     {
         $this->postJson('/api/deleteUser', ['user_id' => 2])->assertUnauthorized();

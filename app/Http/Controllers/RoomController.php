@@ -1293,7 +1293,7 @@ class RoomController extends Controller
                             }
                         }
 
-                        if (count($rooms) <= 1) {
+                        if (count($data) < 2) {
                             $rooms = Room::where('admin_id', '!=', $request->my_user_id)
                                         ->inRandomOrder()
                                         ->where('is_private', 0)
@@ -1315,7 +1315,7 @@ class RoomController extends Controller
                         return response()->json([
                             'status' => true,
                             'message' => 'Suggested Room',
-                            'data' => $rooms,
+                            'data' => $data,
                         ]);
 
                 }

@@ -83,11 +83,21 @@ class PostController extends Controller
         return $suggestedRooms;
     }
 
+    private function captionRules(): array
+    {
+        return ['bail', 'nullable', 'string', static function ($attribute, $value, $fail) {
+            // Match Flutter's user-perceived character count, including emoji.
+            if (grapheme_strlen($value) > 560) {
+                $fail('The caption may contain up to 560 characters.');
+            }
+        }];
+    }
+
     public function addPost(Request $request)
     {
         $validator = Validator::make($request->all(), [
             'user_id' => 'required|exists:users,id',
-            'desc' => 'nullable|string|max:280',
+            'desc' => $this->captionRules(),
             'tags' => 'nullable|string',
             'link_preview_json' => 'nullable|string',
             'interest_ids' => 'nullable',
@@ -182,7 +192,7 @@ class PostController extends Controller
 
         // Validate the request
         $validator = Validator::make($request->all(), [
-            'desc' => 'nullable|string',
+            'desc' => $this->captionRules(),
             'tags' => 'nullable|string',
             'link_preview_json' => 'nullable|string',
             'interest_ids' => 'nullable',

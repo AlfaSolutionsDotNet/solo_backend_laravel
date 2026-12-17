@@ -82,13 +82,13 @@ class ShareLinkController extends Controller
             $isProfile = $share['type'] === 'profile';
             $previewImage = $this->previewImage($share['type'], $target);
             $title = match ($share['type']) {
-                'profile' => (trim((string) $target->full_name) ?: 'Profile').' on SOLO',
-                'reel' => 'Reel on SOLO',
-                'room' => (trim((string) $target->title) ?: 'Room').' on SOLO',
-                default => 'Post on SOLO',
+                'profile' => (trim((string) $target->full_name) ?: 'Profile').' on SOlO',
+                'reel' => 'Reel on SOlO',
+                'room' => (trim((string) $target->title) ?: 'Room').' on SOlO',
+                default => 'Post on SOlO',
             };
             $caption = trim(strip_tags((string) ($target->desc ?? $target->description ?? '')));
-            $description = $caption !== '' ? Str::limit($caption, 140) : 'Open in the SOLO app.';
+            $description = $caption !== '' ? Str::limit($caption, 140) : 'Open in the SOlO app.';
         }
 
         return response()->view('opaque-share', [

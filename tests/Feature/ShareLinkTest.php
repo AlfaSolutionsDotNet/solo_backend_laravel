@@ -62,7 +62,7 @@ class ShareLinkTest extends TestCase
                 ->assertExactJson(compact('type', 'id'));
             $this->get('/share/'.$token)->assertOk()
                 ->assertSee('solo://open/share/'.$token)
-                ->assertSee('Open in SOLO')
+                ->assertSee('Open in SOlO')
                 ->assertDontSee('post_id=')
                 ->assertDontSee('user_id=')
                 ->assertDontSee('reel_id=');
@@ -182,7 +182,7 @@ class ShareLinkTest extends TestCase
         $this->assertMatchesRegularExpression('/^[A-Za-z0-9_-]{16}$/', $token);
         $this->getJson('/api/share-links/'.$token)->assertExactJson(['type' => 'room', 'id' => 3]);
         $this->get('/share/'.$token)->assertOk()
-            ->assertSee('Trail club on SOLO')->assertSee('https://media.example/room.jpg');
+            ->assertSee('Trail club on SOlO')->assertSee('https://media.example/room.jpg');
         $this->postJson('/api/fetchRoomDetail', ['room_id' => 3, 'user_id' => 43, 'should_show_member' => 1], $viewer)
             ->assertOk()->assertJsonPath('data.userRoomStatus', 0)
             ->assertJsonPath('data.is_join_request_enable', 1)->assertJsonMissingPath('data.roomUsers');

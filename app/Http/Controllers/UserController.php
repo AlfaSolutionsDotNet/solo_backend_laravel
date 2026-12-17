@@ -609,7 +609,7 @@ class UserController extends Controller
                 return response()->json([
                     'status' => false,
                     'code' => 'apple_already_registered',
-                    'message' => 'This Apple Account already has a SOLO profile. Choose Continue with Apple to sign in.',
+                    'message' => 'This Apple Account already has a SOlO profile. Choose Continue with Apple to sign in.',
                 ], 409);
             }
 
@@ -629,9 +629,9 @@ class UserController extends Controller
                 }
                 if ($existingProvider !== null) {
                     $message = [
-                        0 => 'This email already has a SOLO account. Continue with Google to sign in.',
-                        1 => 'A SOLO account already uses this email. Sign in with the Apple Account you originally used.',
-                        2 => 'This email already has a SOLO account. Sign in with your email and password.',
+                        0 => 'This email already has a SOlO account. Continue with Google to sign in.',
+                        1 => 'A SOlO account already uses this email. Sign in with the Apple Account you originally used.',
+                        2 => 'This email already has a SOlO account. Sign in with your email and password.',
                     ][(int) $existingProvider];
                     return response()->json(['status' => false, 'code' => 'sign_in_method_mismatch', 'message' => $message], 409);
                 }
@@ -650,7 +650,7 @@ class UserController extends Controller
                 return response()->json([
                     'status' => false,
                     'code' => 'account_blocked',
-                    'message' => 'This account has been blocked. Contact SOLO support for help.',
+                    'message' => 'This account has been blocked. Contact SOlO support for help.',
                 ], 403);
             }
 
@@ -677,7 +677,7 @@ class UserController extends Controller
                     return response()->json([
                         'status' => false,
                         'code' => $recoveringProfile ? 'profile_required' : 'invalid_profile',
-                        'message' => 'Finish setting up your SOLO profile.',
+                        'message' => 'Finish setting up your SOlO profile.',
                     ], 422);
                 }
                 if (User::where('username', $profile['username'])->exists()) {

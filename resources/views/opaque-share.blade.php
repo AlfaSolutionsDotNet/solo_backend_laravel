@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
     <meta name="referrer" content="no-referrer">
-    <meta property="og:site_name" content="SOLO">
+    <meta property="og:site_name" content="SOlO">
     <meta property="og:type" content="website">
     <meta property="og:title" content="{{ $title }}">
     <meta property="og:description" content="{{ $description }}">
@@ -36,15 +36,15 @@
 </head>
 <body>
     <main>
-        <div class="brand">SOLO</div>
+        <div class="brand">SOlO</div>
         @if ($previewImage)
             <img class="preview{{ $isProfile ? ' avatar' : '' }}" src="{{ $previewImage }}" alt="">
         @endif
         <h1>{{ $title }}</h1>
         <p>{{ $description }}</p>
         @if ($openUrl)
-            <a class="open" href="{{ $openUrl }}">Open in SOLO</a>
-            <nav aria-label="Install SOLO">
+            <a class="open" href="{{ $openUrl }}">Open in SOlO</a>
+            <nav aria-label="Install SOlO">
                 @if ($appStoreUrl)
                     <a href="{{ $appStoreUrl }}">App Store</a>
                 @endif

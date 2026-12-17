@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Controllers\PostController;
+use App\Models\Post;
 use App\Services\FeaturedPlacement;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -32,6 +33,45 @@ class ExploreFeaturedSearchTest extends TestCase
     {
         Carbon::setTestNow();
         parent::tearDown();
+    }
+
+    public function test_full_caption_survives_publish_edit_feature_and_keyword_search(): void
+    {
+        foreach (['link_preview_json', 'latitude', 'longitude', 'cta', 'external_link'] as $column) {
+            DB::statement("ALTER TABLE posts ADD COLUMN $column TEXT");
+        }
+        $controller = new PostController();
+        $caption = str_repeat('x', 552).' 🧑🏽‍🚀quartz';
+        $this->assertSame(560, grapheme_strlen($caption));
+        $publish = fn ($text) => $controller->addPost(new Request(['user_id' => 2, 'desc' => $text]))->getData(true);
+        $this->assertFalse($publish($caption.'x')['status']);
+        $created = $publish($caption);
+        $this->assertTrue($created['status']);
+        $this->assertSame($caption, $created['data']['desc']);
+        $id = $created['data']['id'];
+        DB::table('post_contents')->insert(['id' => 1, 'post_id' => $id, 'content_type' => 0]);
+        DB::table('posts')->where('id', $id)->update(['is_restricted' => 0]);
+        $search = fn ($word) => $controller->explorePosts(new Request([
+            'user_id' => 1, 'limit' => 4, 'keyword' => $word,
+        ]))->getData(true)['data'];
+        $this->assertSame($caption, $search('quartz')[0]['desc']);
+
+        $edit = function ($text, $owner = 2) use ($controller, $id) {
+            $request = new Request(['desc' => $text]);
+            $request->setUserResolver(fn () => (object) ['id' => $owner]);
+            return $controller->updatePost($request, Post::findOrFail($id));
+        };
+        DB::table('posts')->where('id', $id)->update(['is_paid' => 1]);
+        $updated = str_replace('quartz', 'cobalt', $caption);
+        $this->assertSame(403, $edit($updated, 1)->getStatusCode());
+        $this->assertFalse($edit($updated.'x')->getData(true)['status']);
+        $this->assertSame($caption, Post::findOrFail($id)->desc);
+        $this->assertTrue($edit($updated)->getData(true)['status']);
+        $this->assertSame($updated, Post::findOrFail($id)->desc);
+        $this->assertSame([], $search('quartz'));
+        $match = $search('COBALT')[0];
+        $this->assertSame($updated, $match['desc']);
+        $this->assertTrue($match['is_paid']);
     }
 
     public function test_featured_and_ordinary_captions_share_scope_and_chronological_pagination(): void

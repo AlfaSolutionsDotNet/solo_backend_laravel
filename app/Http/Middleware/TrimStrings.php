@@ -13,7 +13,7 @@ class TrimStrings extends Middleware
      */
     protected function transform($key, $value)
     {
-        if ($key === 'desc' && request()->is('api/addPost')) {
+        if ($key === 'desc' && request()->is('api/addPost', 'api/posts/*/update')) {
             return $value;
         }
 
