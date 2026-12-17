@@ -29,6 +29,8 @@ use Illuminate\Validation\Rule;
 
 class UserController extends Controller
 {
+    private const USERNAME_RULE = 'regex:/^[^@\s]+$/u';
+
     public function users()
     {
         return view('users');
@@ -552,7 +554,7 @@ class UserController extends Controller
             'device_type' => 'required|in:0,1',
             'device_token' => 'required|string|max:255',
             'full_name' => 'nullable|string|max:255',
-            'username' => 'nullable|string|max:255|regex:/^\S+$/u',
+            'username' => ['nullable', 'string', 'max:255', self::USERNAME_RULE],
             'dob' => 'nullable|date|before_or_equal:today',
             'account_type' => 'nullable|in:personal,business',
             'lookup_only' => 'sometimes|boolean',
@@ -668,7 +670,9 @@ class UserController extends Controller
                 if ($recoveringProfile) {
                     $profile = Cache::get($pendingKey, []);
                 }
-                if (empty($profile['full_name']) || empty($profile['username'])
+                // Revalidate pending handles saved before email verification.
+                if (empty($profile['full_name'])
+                    || Validator::make($profile, ['username' => ['required', 'string', 'max:255', self::USERNAME_RULE]])->fails()
                     || empty($profile['dob']) || empty($profile['account_type'])) {
                     return response()->json([
                         'status' => false,
@@ -835,6 +839,7 @@ public function editProfile(Request $request)
 {
     $validator = Validator::make($request->all(), [
         'user_id' => 'required',
+        'username' => ['sometimes', 'required', 'string', 'max:255', self::USERNAME_RULE],
     ]);
 
     if ($validator->fails()) {
@@ -1125,6 +1130,9 @@ public function editProfile(Request $request)
 
     public function checkUsername(Request $request)
     {
+        if (Validator::make($request->all(), ['username' => ['required', 'string', 'max:255', self::USERNAME_RULE]])->fails()) {
+            return response()->json(['status' => false, 'message' => 'Enter a username without spaces or @.']);
+        }
         $user = User::where('username', $request->username)->first();
         if ($user == null) {
             return response()->json([
@@ -1703,7 +1711,7 @@ public function editProfile(Request $request)
                 'full_name' => 'sometimes|required|string|max:255',
                 'bio' => 'nullable|string',
                 'username' => [
-                    'sometimes', 'nullable', 'string', 'max:255', 'regex:/^\S+$/u',
+                    'sometimes', 'nullable', 'string', 'max:255', self::USERNAME_RULE,
                     Rule::unique('users', 'username')->ignore($user->id),
                 ],
             ]);

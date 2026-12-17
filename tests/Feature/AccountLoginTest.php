@@ -61,6 +61,34 @@ class AccountLoginTest extends TestCase
         ]);
     }
 
+    public function test_at_sign_is_never_accepted_as_part_of_a_username(): void
+    {
+        $email = 'signup@example.com';
+        $pending = $this->emailToken($email, false);
+        $verified = $this->emailToken($email);
+        foreach (['@tester', 'te@ster', 'tester@', '@@', '@'] as $username) {
+            $profile = ['username' => $username] + $this->profile();
+            $this->postJson('/api/checkUsername', ['username' => $username])->assertJsonPath('status', false);
+            $this->submit(2, $email, $pending, $profile)->assertStatus(422);
+            $this->submit(2, $email, $verified, ['complete_email_profile' => true] + $profile)->assertStatus(422);
+            $this->submit(1, 'apple-subject', $this->appleToken('apple-subject'), $profile)->assertStatus(422);
+        }
+        $this->assertDatabaseCount('users', 0);
+
+        $key = 'pending-email-signup:'.hash('sha256', 'test-subject|'.$email);
+        cache()->put($key, ['username' => '@tester'] + $this->profile(), now()->addDay());
+        $this->submit(2, $email, $verified)->assertStatus(422)->assertJsonPath('code', 'profile_required');
+        $this->assertDatabaseCount('users', 0);
+        $this->submit(2, $email, $verified, ['complete_email_profile' => true] + $this->profile())
+            ->assertOk()->assertJsonPath('data.username', 'tester');
+        $this->postJson('/api/editProfile', ['user_id' => 1, 'username' => 'te@ster'])
+            ->assertJsonPath('status', false);
+        $this->withSession(['user_name' => 'admin', 'user_type' => 1])
+            ->postJson('/editProfileFormWeb', ['user_id' => 1, 'username' => '@tester'])
+            ->assertJsonPath('status', false);
+        $this->assertDatabaseHas('users', ['identity' => $email, 'username' => 'tester']);
+    }
+
     public function test_email_profile_is_created_only_after_verified_sign_in(): void
     {
         $email = 'person@example.com';
