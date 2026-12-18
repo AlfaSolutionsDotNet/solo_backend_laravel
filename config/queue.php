@@ -34,6 +34,14 @@ return [
             'driver' => 'sync',
         ],
 
+        'push' => [
+            'driver' => 'database',
+            'table' => 'push_jobs',
+            'queue' => 'push',
+            'retry_after' => 90,
+            'after_commit' => false,
+        ],
+
         'database' => [
             'driver' => 'database',
             'table' => 'jobs',

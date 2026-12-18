@@ -23,8 +23,6 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Models\UsernameRestriction;
 use Illuminate\Http\Request;
-use Google\Client;
-use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\Http;
 use Faker\Factory as Faker;
@@ -633,41 +631,6 @@ class SettingsController extends Controller
             'message' => 'test',
             'data' => $roomUser,
 
-        ]);
-    }
-
-    public function pushNotificationToSingleUser(Request $request)
-    {
-        $client = new Client();
-        $client->setAuthConfig('googleCredentials.json');
-        $client->addScope('https://www.googleapis.com/auth/firebase.messaging');
-        $client->fetchAccessTokenWithAssertion();
-        $accessToken = $client->getAccessToken()['access_token'];
-
-        $contents = File::get(base_path('googleCredentials.json'));
-        $json = json_decode($contents, true);
-
-        $url = 'https://fcm.googleapis.com/v1/projects/' . $json['project_id'] . '/messages:send';
-
-        $fields = $request->json()->all();
-
-        $response = Http::withToken($accessToken)
-            ->withHeaders(['Content-Type' => 'application/json'])
-            ->post($url, $fields);
-
-        if ($response->failed()) {
-            return response()->json([
-                'status' => false,
-                'message' => 'FCM Send Error',
-                'error' => $response->body()
-            ]);
-        }
-
-        return response()->json([
-            'status' => true,
-            'message' => 'Push Notification Sent Successfully',
-            'result' => $response->json(),
-            'fields' => $fields,
         ]);
     }
 

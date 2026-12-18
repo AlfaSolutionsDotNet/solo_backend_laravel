@@ -15,7 +15,8 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule)
     {
-        // $schedule->command('inspire')->hourly();
+        $schedule->call(fn () => \Illuminate\Support\Facades\DB::table('push_events')
+            ->where('created_at', '<', now()->subDays(3))->delete())->daily();
     }
 
     /**

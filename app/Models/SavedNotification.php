@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\PushNotifications;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -14,9 +15,16 @@ class SavedNotification extends Model
         'my_user_id',
         'user_id',
         'item_id',
+        'reel_id',
+        'reel_comment_id',
         'message',
         'type',
     ];
+
+    protected static function booted(): void
+    {
+        static::created(fn (self $activity) => PushNotifications::activity($activity));
+    }
 
     public function user()
     {

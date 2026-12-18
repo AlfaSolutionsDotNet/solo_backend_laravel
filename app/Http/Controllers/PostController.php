@@ -1037,15 +1037,6 @@ public function explorePosts(Request $request)
         $post->comments_count += 1;
         $post->save();
 
-        $toUser = $post->user;
-
-        if ($toUser->id != $request->user_id) {
-            if ($toUser->is_push_notifications == Constants::pushNotification) {
-                $notificationDesc = $user->full_name . ' has commented: ' . $request->desc;
-                GlobalFunction::sendPushNotificationToUser($notificationDesc, $toUser->device_token, $toUser->device_type);
-            }
-        }
-
         $comment->post = $post;
 
         if ($user->id != $post->user_id) {
@@ -1181,15 +1172,6 @@ public function explorePosts(Request $request)
 
                     $post->likes_count += 1;
                     $post->save();
-
-                    $postUser = $post->user;
-
-                    if ($postUser->id != $request->user_id) {
-                        if ($postUser->is_push_notifications == 1) {
-                            $notificationDesc = $user->full_name . ' has liked your post.';
-                            GlobalFunction::sendPushNotificationToUser($notificationDesc, $postUser->device_token, $postUser->device_type);
-                        }
-                    }
 
                     if ($user->id != $post->user_id) {
                         $type = Constants::notificationTypePostLike;

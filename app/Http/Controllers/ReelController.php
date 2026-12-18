@@ -248,11 +248,6 @@ class ReelController extends Controller
             $reel->likes_count += 1;
             $reel->save();
 
-            $notificationDesc = $user->full_name . ' has liked your Reel.';
-            if ($reel->user->id != $user->id && $reel->user->is_push_notifications == Constants::pushNotification) {
-                GlobalFunction::sendPushNotificationToUser($notificationDesc, $reel->user->device_token, $reel->user->device_type);
-            }
-
             if ($user->id != $reel->user->id) {
                 $savedNotification = new SavedNotification();
                 $savedNotification->my_user_id = $reel->user->id;
@@ -332,15 +327,10 @@ class ReelController extends Controller
         $reel->increment('comments_count');
 
         if ($reel->user_id !== $user->id) {
-            $reelOwner = $reel->user;
-            if ($reelOwner->is_push_notifications == Constants::pushNotification) {
-                $notificationMessage = "{$user->full_name} has commented on your Reel: {$request->description}";
-                GlobalFunction::sendPushNotificationToUser($notificationMessage, $reelOwner->device_token, $reelOwner->device_type);
-            }
-
             SavedNotification::create([
-                'my_user_id' => $user->id,
-                'user_id' => $reelOwner->id,
+                'my_user_id' => $reel->user_id,
+                'user_id' => $user->id,
+                'reel_id' => $reel->id,
                 'reel_comment_id' => $reelComment->id,
                 'type' => Constants::notificationTypeAddReelComment,
             ]);

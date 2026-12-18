@@ -4,9 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Google\Client;
-use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Log;
+use App\Services\PushNotifications;
 use Illuminate\Support\Facades\Storage;
 
 class GlobalFunction extends Model
@@ -15,162 +13,9 @@ class GlobalFunction extends Model
 
     public static function sendPushNotificationToAllUsers($title, $description)
     {
-        $client = new Client();
-        $client->setAuthConfig('googleCredentials.json');
-        $client->addScope('https://www.googleapis.com/auth/firebase.messaging');
-        $client->fetchAccessTokenWithAssertion();
-        $accessToken = $client->getAccessToken();
-        $accessToken = $accessToken['access_token'];
-
-        $contents = File::get(base_path('googleCredentials.json'));
-        $json = json_decode($contents, true);
-
-        $url = 'https://fcm.googleapis.com/v1/projects/' . $json['project_id'] . '/messages:send';
-        $notificationArray = array('title' => $title, 'body' => $description);
-
-        // Construct message for iOS
-        $fields_ios = array(
-            'message'=> [
-                'topic'=> env('NOTIFICATION_TOPIC') .'_ios',
-                'data' => $notificationArray,
-                'notification' => $notificationArray,
-                'apns' => [
-                    'payload' => [
-                        'aps' => ['sound' => 'default']
-                    ]
-                ]
-            ],   
-        );
-
-        $headers = [
-            'Content-Type: application/json',
-            'Authorization: Bearer ' . $accessToken
-        ];
-
-        $ch = curl_init();
-        curl_setopt($ch, CURLOPT_URL, $url);
-        curl_setopt($ch, CURLOPT_POST, true);
-        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($fields_ios));
-
-        $result = curl_exec($ch);
-
-
-        $fields_android = array(
-            'message' => [
-                'topic' => env('NOTIFICATION_TOPIC') .'_android',
-                'data' => $notificationArray,
-                'apns' => [
-                    'payload' => [
-                        'aps' => ['sound' => 'default']
-                    ]
-                ]
-            ],
-        );
-
-        $ch = curl_init();
-        curl_setopt($ch, CURLOPT_URL, $url);
-        curl_setopt($ch, CURLOPT_POST, true);
-        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($fields_android));
-
-        $result = curl_exec($ch);
-
-        if ($result === false) {
-            die('FCM Send Error: ' . curl_error($ch));
-        }
-
-        curl_close($ch);
-
-        if ($result) {
-            return json_encode(['status' => true, 'message' => 'Notification sent successfully']);
-        } else {
-            return json_encode(['status' => false, 'message' => 'Not sent!']);
-        }
-    }
-
-    public static function sendPushNotificationToUser($notificationDesc, $deviceToken, $device_type)
-    {
-        // $client = new Client();
-        // $client->setAuthConfig(base_path('config/googleCredentials.json'));
-
-        // $client->addScope('https://www.googleapis.com/auth/firebase.messaging');
-        // $client->fetchAccessTokenWithAssertion();
-        // $accessToken = $client->getAccessToken();
-        // $accessToken = $accessToken['access_token'];
-
-        // // Log::info($accessToken);
-        // $contents = File::get(base_path('googleCredentials.json'));
-        // $json = json_decode(json: $contents, associative: true);
-
-        // $url = 'https://fcm.googleapis.com/v1/projects/'.$json['project_id'].'/messages:send';
-       
-        // $notificationArray = array('title' => env('APP_NAME'), 'body' => $notificationDesc);
-
-        // $fields = array(
-        //     'message' => [
-        //         'token' => $deviceToken,
-        //         'data' => $notificationArray,
-        //         'apns' => [
-        //             'payload' => [
-        //                 'aps' => ['sound' => 'default']
-        //             ]
-        //         ]
-        //     ],
-        // );
-
-        // if ($device_type == Constants::iOS) {
-
-        //     $fields = array(
-        //         'message' => [
-        //             'token' => $deviceToken,
-        //             'data' => $notificationArray,
-        //             'notification' => $notificationArray,
-        //             'apns' => [
-        //                 'payload' => [
-        //                     'aps' => ['sound' => 'default']
-        //                 ]
-        //             ]
-        //         ],
-        //     );
-
-        // } 
-
-        // $headers = [
-        //     'Content-Type: application/json',
-        //     'Authorization: Bearer ' . $accessToken
-        // ];
-
-        // $ch = curl_init();
-        // curl_setopt($ch, CURLOPT_URL, $url);
-        // curl_setopt($ch, CURLOPT_POST, true);
-        // curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
-        // curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        // curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
-        // curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-        // curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($fields));
-
-        // $result = curl_exec($ch);
-
-        // Log::debug($result);
-
-        // if ($result === FALSE) {
-        //     die('FCM Send Error: ' . curl_error($ch));
-        // }
-        // curl_close($ch);
-
-        // // return $response;
-        // return response()->json([
-        //     'result'=> $result
-        // ]);
-
-        return json_encode(['status' => false, 'message' => 'Push notification sending disabled for now']);
+        PushNotifications::enqueue(PushNotifications::devices(), [
+            'kind' => 'notifications', 'title' => $title, 'body' => $description,
+        ]);
     }
 
     public static function deleteFile($url)

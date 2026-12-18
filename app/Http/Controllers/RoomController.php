@@ -182,15 +182,6 @@ class RoomController extends Controller
                 $roomUser->type = $invitedByAdmin;
                 $roomUser->save();
 
-                $fromUser = $roomRequest->admin_id;
-
-                if ($fromUser != $roomUser->user_id) {
-                    if($user->is_push_notifications == 1) {
-                        $notificationDesc = $roomRequest->user->full_name . ' has invited to room : ' . $roomRequest->title;
-                        GlobalFunction::sendPushNotificationToUser($notificationDesc, $user->device_token, $user->device_type);
-                    }
-                }
-
                 $roomUser->room = $roomRequest;
 
                 $type = Constants::notificationTypeInviteRoom;
@@ -272,13 +263,6 @@ class RoomController extends Controller
                     $roomUser->save();
 
 
-                    if ($user->id != $roomRequest->admin_id) {
-                        if($roomRequest->user->is_push_notifications == 1 && $roomRequest->user->device_token != null) {
-                            $notificationDesc = $user->full_name . ' has requested to join your room : ' . $roomRequest->title;
-                            GlobalFunction::sendPushNotificationToUser($notificationDesc, $roomRequest->user->device_token, $roomRequest->user->device_type);
-                        }
-                    }
-
                     $roomUser->room = $roomRequest;
 
                     $type = Constants::notificationTypejoinRoom;
@@ -322,13 +306,6 @@ class RoomController extends Controller
                     $roomTotalUserCount = Room::where('id', $request->room_id)->first();
                     $roomTotalUserCount->total_member += 1;
                     $roomTotalUserCount->save();
-
-                    if ($user->id != $roomRequest->admin_id) {
-                        if ($roomRequest->user->is_push_notifications == 1 && $roomRequest->user->device_token != null) {
-                            $notificationDesc = $user->full_name . ' has joined your room : ' . $roomRequest->title;
-                            GlobalFunction::sendPushNotificationToUser($notificationDesc, $roomRequest->user->device_token, $roomRequest->user->device_type);
-                        }
-                    }
 
                     $roomUser->room = $roomRequest;
 
@@ -438,13 +415,6 @@ class RoomController extends Controller
 
                 $acceptRequest->save();
 
-                if ($user->id != $invitedByUser->invited_by) {
-                    if($invitedByUser->is_push_notifications == 1) {
-                        $notificationDesc = $user->full_name . ' has accepted your invitation of room : '. $roomRequest->title ;
-                        GlobalFunction::sendPushNotificationToUser($notificationDesc, $invitedByUser->device_token, $invitedByUser->device_type);
-                    }
-                }
-
                 $acceptRequest->room = $roomRequest;
 
                 $type = Constants::notificationTypeAcceptInvitationRoom;
@@ -531,13 +501,6 @@ class RoomController extends Controller
                 $roomRequest->save();
                 $roomUser->save();
 
-
-                if ($roomRequest->admin_id != $user->id) {
-                    if($user->is_push_notifications == 1) {
-                        $notificationDesc = $roomRequest->user->full_name . ' has accepted your join request of room : '. $roomRequest->title ;
-                        GlobalFunction::sendPushNotificationToUser($notificationDesc, $user->device_token, $user->device_type);
-                    }
-                }
 
                 $roomUser->room = $roomRequest;
 

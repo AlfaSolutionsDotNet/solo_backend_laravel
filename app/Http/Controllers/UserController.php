@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\PushNotifications;
 use App\Models\Comment;
 use App\Models\Constants;
 use App\Models\FollowingList;
@@ -371,7 +372,9 @@ class UserController extends Controller
             $user->save();
 
             $notificationDesc = "Wow! Your profile has been verified.";
-            GlobalFunction::sendPushNotificationToUser($notificationDesc, $user->device_token, $user->device_type);
+            PushNotifications::enqueue(PushNotifications::devices()->where('d.user_id', $user->id), [
+                'kind' => 'profile', 'target_id' => $user->id, 'body' => $notificationDesc,
+            ]);
 
             $checkUserInVerificationList = ProfileVerification::where('user_id', $user->id)->first();
             if ($checkUserInVerificationList != null) {
@@ -709,10 +712,12 @@ class UserController extends Controller
                 Cache::forget($pendingKey);
             }
 
+            $session = $user->createToken('SOLO mobile', ['mobile']);
+            PushNotifications::register($user->id, $session->accessToken->id, $request->device_token);
             return response()->json([
                 'status' => true,
                 'data' => $user->refresh(),
-                'session_token' => $user->createToken('SOLO mobile', ['mobile'])->plainTextToken,
+                'session_token' => $session->plainTextToken,
             ]);
         });
     }
@@ -839,6 +844,7 @@ public function editProfile(Request $request)
 {
     $validator = Validator::make($request->all(), [
         'user_id' => 'required',
+        'device_token' => 'sometimes|nullable|string|max:255',
         'username' => ['sometimes', 'required', 'string', 'max:255', self::USERNAME_RULE],
     ]);
 
@@ -893,7 +899,8 @@ public function editProfile(Request $request)
         if ($request->has('is_verified')) {
             $user->is_verified = (int) $request->is_verified;
         }
-        if ($request->has('device_token')) {
+        if ($request->filled('device_token') && $request->device_token !== 'unavailable') {
+            PushNotifications::register($user->id, $request->user()->currentAccessToken()->id, $request->device_token);
             $user->device_token = $request->device_token;
         }
         if ($request->has('account_type')) {
@@ -981,11 +988,6 @@ public function editProfile(Request $request)
                     $followersCount = User::where('id', $request->user_id)->first();
                     $followersCount->followers += 1;
                     $followersCount->save();
-
-                    // if ($toUser->is_push_notifications == 1) {
-                    //     $notificationDesc = $fromUser->full_name . ' has stared following you.';
-                    //     GlobalFunction::sendPushNotificationToUser($notificationDesc, $toUser->device_token, $toUser->device_type);
-                    // }
 
                     $following->user = $fromUser;
 
@@ -1689,6 +1691,8 @@ public function editProfile(Request $request)
         $user = User::where('id', $request->user_id)->first();
         if ($user) {
 
+            \Illuminate\Support\Facades\DB::table('push_devices')
+                ->where('session_id', $request->user()->currentAccessToken()->id)->delete();
             $request->user()->currentAccessToken()->delete();
             return response()->json([
                 'status' => true,
@@ -1919,7 +1923,9 @@ public function editProfile(Request $request)
         if ($user->is_push_notifications == 1) {
             if ($request->is_moderator == 1) {
                 $notificationDesc = 'You are Moderator now.';
-                GlobalFunction::sendPushNotificationToUser($notificationDesc, $user->device_token, $user->device_type);
+                PushNotifications::enqueue(PushNotifications::devices()->where('d.user_id', $user->id), [
+                    'kind' => 'profile', 'target_id' => $user->id, 'body' => $notificationDesc,
+                ]);
             }
         }
 

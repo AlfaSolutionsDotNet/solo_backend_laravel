@@ -72,49 +72,18 @@ class AdminController extends Controller
 
 
     public function sendNotification(Request $request)
-{
-    $adminNotification = new AdminNotification;
-    $adminNotification->title = $request->title;
-    $adminNotification->description = $request->description;
-    $adminNotification->save();
+    {
+        $request->validate(['title' => 'required|string', 'description' => 'required|string']);
+        \Illuminate\Support\Facades\DB::transaction(function () use ($request) {
+            $notification = new AdminNotification;
+            $notification->title = $request->title;
+            $notification->description = $request->description;
+            $notification->save();
+            GlobalFunction::sendPushNotificationToAllUsers($notification->title, $notification->description);
+        }, 3);
 
-    $title = $request->title;
-    $description = $request->description;
-
-    // ✅ Try push, but ignore if it fails
-    try {
-        GlobalFunction::sendPushNotificationToAllUsers($title, $description);
-    } catch (\Exception $e) {
-        \Log::error('Push notification failed: ' . $e->getMessage());
+        return response()->json(['status' => true, 'message' => 'Notification queued']);
     }
-
-    return response()->json([
-        'status' => true,
-        'message' => 'Notification has been sent',
-    ]);
-}
-
-
-
-    // function sendNotification(Request $request)
-    // {
-
-    //     $adminNotification = new AdminNotification;
-    //     $adminNotification->title = $request->title;
-    //     $adminNotification->description = $request->description;
-    //     $adminNotification->save();
-
-    //     $title = $request->title;
-    //     $description = $request->description;
-      
-    //     GlobalFunction::sendPushNotificationToAllUsers($title, $description);
-
-    //     return response()->json([
-    //         'status' => true,
-    //         'message' => 'Notification has been send',
-    //     ]);
-
-    // }
 
     function updateNotification(Request $request)
     {

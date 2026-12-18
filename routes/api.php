@@ -180,7 +180,7 @@ Route::post('muteUnmuteRoomNotification', [RoomController::class, 'muteUnmuteRoo
 Route::post('fetchRoomsIAmIn', [RoomController::class, 'fetchRoomsIAmIn'])->middleware('checkHeader');
 
 Route::post('fetchSetting', [SettingsController::class, 'fetchSetting'])->middleware('checkHeader');
-Route::post('pushNotificationToSingleUser', [SettingsController::class, 'pushNotificationToSingleUser'])->middleware('checkHeader');
+Route::post('push/chat', \App\Http\Controllers\ChatPushController::class);
 Route::post('generateAgoraToken', [SettingsController::class, 'generateAgoraToken'])->middleware('checkHeader');
 
 Route::post('fetchPlatformNotification', [AdminController::class, 'fetchPlatformNotification'])->middleware('checkHeader');
