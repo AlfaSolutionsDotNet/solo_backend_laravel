@@ -27,7 +27,7 @@ class ChatPushController extends Controller
             (int) $actor->id !== $event['sender'] ||
             !hash_equals(hash_hmac('sha256', $proof, $session->token), $event['proof'])) {
             // Invalid or revoked sender. Retrying this Firestore event won't fix it.
-            return response()->noContent();
+            return response()->noContent()->header('X-Solo-Chat', 'sender-rejected');
         }
         $body = trim($event['text']) ?: match ($event['type']) {
             'IMAGE' => 'Sent a photo', 'VIDEO' => 'Sent a video',

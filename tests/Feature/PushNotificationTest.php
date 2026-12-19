@@ -72,7 +72,7 @@ class PushNotificationTest extends TestCase
             ],$json);
         };
         $post($event,'bad')->assertForbidden();
-        $post(array_merge($event,['text'=>'changed']))->assertNoContent();
+        $post(array_merge($event,['text'=>'changed']))->assertNoContent()->assertHeader('X-Solo-Chat', 'sender-rejected');
         $this->assertDatabaseCount('push_jobs',0);
         $post($event)->assertNoContent();
         $post($event)->assertNoContent();
