@@ -34,3 +34,4 @@ yarn-error.log
 *.pem
 *.key
 /config/googleCredentials.json
+/googleCredentials.json
