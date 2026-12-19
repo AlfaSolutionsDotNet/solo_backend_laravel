@@ -22,7 +22,7 @@ php artisan queue:work push --queue=chats --sleep=1 --timeout=45 --tries=7
 php artisan queue:work push --queue=push --sleep=1 --timeout=45 --tries=7
 ```
 
-If only one worker is available, use `--queue=chats,push`. A sustained chat backlog can delay other activity on that configuration. Run `php artisan schedule:run` every minute for daily event cleanup. Monitor ready jobs in push_jobs, failed_jobs, and function errors. Inspect `php artisan queue:failed` and retry a specific failed job with `php artisan queue:retry UUID` after resolving the cause. Retries can duplicate a notification when the provider accepted a request but the response was lost. FCM acceptance alone does not prove device delivery.
+If only one worker is available, use `--queue=chats,push`. A sustained chat backlog can delay other activity on that configuration. Run `php artisan schedule:run` every minute for daily event cleanup and fallback delivery. Each minute the scheduler starts a short worker for each queue. These workers exit when empty and stop taking jobs after 20 seconds. Scheduler-only delivery can add a minute of latency or more under load. Confirm both queues appear in `php artisan schedule:list`. Monitor ready jobs in push_jobs, failed_jobs, and function errors. Inspect `php artisan queue:failed` and retry a specific failed job with `php artisan queue:retry UUID` after resolving the cause. Retries can duplicate a notification when the provider accepted a request but the response was lost. FCM acceptance alone does not prove device delivery.
 
 ## Firebase and mobile
 
