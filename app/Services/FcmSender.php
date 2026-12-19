@@ -31,11 +31,34 @@ class FcmSender
         if ($response->status() === 401) {
             Cache::forget($key);
         }
-        if ($response->json('error.details.0.errorCode') === 'UNREGISTERED') {
+        $details = (array) $response->json('error.details');
+        $codes = array_column($details, 'errorCode');
+        if (in_array('UNREGISTERED', $codes, true)) {
             return false;
         }
         if (!$response->successful() || !$response->json('name')) {
-            throw new RuntimeException('FCM rejected delivery (HTTP '.$response->status().')');
+            // A generic INVALID_ARGUMENT can also mean a malformed message.
+            if ($response->status() === 400 && in_array('INVALID_ARGUMENT', $codes, true)
+                && $response->json('error.message') === 'The registration token is not a valid FCM registration token') {
+                return false;
+            }
+
+            // Never log the raw response. It may echo private message data.
+            $summary = ['HTTP '.$response->status()];
+            foreach (array_merge([$response->json('error.status')], $codes) as $code) {
+                if (is_string($code) && preg_match('/^[A-Z_]{2,48}$/D', $code)) {
+                    $summary[] = $code;
+                }
+            }
+            foreach ($details as $detail) {
+                foreach ($detail['fieldViolations'] ?? [] as $violation) {
+                    $field = $violation['field'] ?? '';
+                    if (is_string($field) && preg_match('/^message[.](token|data|notification|apns|android)(?:[.][a-z_]+|\[\d+\])*$/D', $field)) {
+                        $summary[] = 'field='.$field;
+                    }
+                }
+            }
+            throw new RuntimeException('FCM rejected delivery ('.implode(', ', array_unique($summary)).')');
         }
         return true;
     }

@@ -152,6 +152,34 @@ class PushNotificationTest extends TestCase
         }
     }
 
+    public function test_fcm_distinguishes_invalid_payload_from_invalid_token(): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'push-test');
+        try {
+            file_put_contents($path, '{"project_id":"example"}');
+            config(['push.credentials' => $path]);
+            \Illuminate\Support\Facades\Cache::put('fcm.access.example', 'fake', 60);
+            $code = ['errorCode' => 'INVALID_ARGUMENT'];
+            \Illuminate\Support\Facades\Http::fakeSequence()
+                ->push(['error' => ['message' => 'secret', 'details' => [$code,
+                    ['fieldViolations' => [['field' => 'message.data[0].value', 'description' => 'secret']]],
+                ]]], 400)
+                ->push(['error' => ['message' => 'The registration token is not a valid FCM registration token',
+                    'details' => [$code]]], 400);
+            $sender = new FcmSender();
+            $data = ['event_id' => 'test', 'kind' => 'notifications'];
+            try {
+                $sender->send('secret', 'title', 'body', $data);
+                $this->fail('Payload errors must preserve the device');
+            } catch (\RuntimeException $error) {
+                $this->assertSame('FCM rejected delivery (HTTP 400, INVALID_ARGUMENT, field=message.data[0].value)', $error->getMessage());
+            }
+            $this->assertFalse($sender->send('secret', 'title', 'body', $data));
+        } finally {
+            unlink($path);
+        }
+    }
+
     public function test_multiple_devices_and_account_switch(): void
     {
         $second = User::find(1)->createToken('second', ['mobile']);
