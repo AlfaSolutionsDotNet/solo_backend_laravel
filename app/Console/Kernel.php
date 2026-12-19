@@ -15,6 +15,10 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule)
     {
+        if (config('push.pull_chat')) {
+            $schedule->command('chat:pull')->everyMinute()->withoutOverlapping(3);
+        }
+
         // Keep both queues moving when a supervised worker is offline.
         foreach (['chats', 'push'] as $queue) {
             $schedule->command("queue:work push --queue={$queue} --stop-when-empty --max-time=20 --timeout=45 --tries=7 --sleep=0")

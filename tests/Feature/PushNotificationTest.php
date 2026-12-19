@@ -200,4 +200,29 @@ class PushNotificationTest extends TestCase
         DB::table('users')->where('id',3)->update(['is_push_notifications'=>0]);
         $this->assertSame([],$this->drain());
     }
+
+    public function test_pull_deduplicates_delayed_messages_and_leaves_failed_imports_unacknowledged(): void
+    {
+        \Illuminate\Support\Facades\Cache::put('pubsub.access.solo-e8462', 'test', 60);
+        $session = $this->sessions[2]->accessToken;
+        $body = json_encode(['session'=>$session->id,'sender'=>2,'conversation'=>'1-2',
+            'id'=>'123','type'=>'TEXT','text'=>'hello',
+            'proof'=>hash_hmac('sha256','chat-v1|1-2|123|2|TEXT|hello', $session->token)]);
+        $stamp = (string) (time() - 600);
+        $message = ['data'=>base64_encode($body), 'attributes'=>['stamp'=>$stamp,
+            'signature'=>hash_hmac('sha256',$stamp.'.'.$body,'webhook')]];
+        $bad = $message;
+        $bad['attributes']['signature'] = 'wrong';
+        \Illuminate\Support\Facades\Http::fake([
+            '*:pull'=>\Illuminate\Support\Facades\Http::response(['receivedMessages'=>[
+                ['ackId'=>'bad','message'=>$bad], ['ackId'=>'one','message'=>$message],
+                ['ackId'=>'two','message'=>$message],
+            ]]),
+            '*:acknowledge'=>\Illuminate\Support\Facades\Http::response([]),
+        ]);
+        $this->artisan('chat:pull')->assertExitCode(1);
+        \Illuminate\Support\Facades\Http::assertSent(fn ($request) =>
+            str_ends_with($request->url(), ':acknowledge') && $request['ackIds'] === ['one','two']);
+        $this->assertCount(1, $this->drain());
+    }
 }
