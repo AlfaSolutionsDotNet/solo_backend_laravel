@@ -132,6 +132,29 @@ class ExploreFeaturedSearchTest extends TestCase
         $this->assertEquals([false, false, false, false], array_column($expired['data'], 'is_paid')); 
     }
 
+    public function test_unfiltered_explore_ranks_by_engagement_and_filtered_placements_match_post_categories(): void
+    {
+        $this->insertPost(1, 1, '2026-11-26 11:00:00', 'Boston', '7,12');
+        $this->insertPost(2, 0, '2026-11-26 10:00:00', 'Boston', '2');
+        $this->insertPost(3, 0, '2026-11-26 09:00:00', 'London', '7');
+        DB::table('posts')->whereIn('id', [2, 3])->update(['likes_count' => 50]);
+        DB::table('posts')->where('id', 2)->update(['comments_count' => 10]);
+        $params = ['user_id' => 1, 'limit' => 4, 'include_squares' => 1];
+        $fetch = fn ($filters) => (new PostController())->explorePosts(new Request($filters + $params))->getData(true);
+        $main = $fetch([]);
+        $this->assertSame([], $main['squares']);
+        $this->assertSame([2, 3, 1], array_column($main['popular'], 'id'));
+        $this->assertSame([1, 2, 3], array_column($main['data'], 'id'));
+        foreach ([['7'], ['12'], ['2', '12']] as $ids) {
+            $this->assertSame([1], array_column($fetch(['interest_ids' => $ids])['squares'], 'id'));
+        }
+        $other = $fetch(['city' => 'Boston', 'interest_ids' => ['2']]);
+        $this->assertSame([], $other['squares']);
+        $this->assertSame([2], array_column($other['popular'], 'id'));
+        $this->assertSame([2], array_column($other['data'], 'id'));
+        $this->assertSame([], $fetch(['city' => 'London', 'interest_ids' => [7]])['squares']);
+    }
+
     public function test_activation_is_scoped_idempotent_and_lasts_24_hours_from_confirmation(): void
     {
         $this->insertPost(1, 0, '2026-11-20 12:00:00');
@@ -154,7 +177,10 @@ class ExploreFeaturedSearchTest extends TestCase
         $this->assertSame([2, 3, 4, 5], array_column($fetch([])['data'], 'id'));
         $this->assertSame(1, $fetch(['start' => 4])['data'][0]['id']);
         $this->assertSame([], $fetch(['start' => 4])['squares']);
-        $this->assertSame(1, $fetch([])['squares'][0]['id']);
+        $this->assertSame([], $fetch([])['squares']);
+        $this->assertSame(3, $fetch([])['popular'][0]['id']);
+        $this->assertSame(1, $fetch(['interest_ids' => [7]])['squares'][0]['id']);
+        $this->assertSame(1, $fetch(['city' => 'Boston'])['squares'][0]['id']);
         $this->assertSame([], $fetch(['city' => 'London'])['squares']);
         $this->assertSame([], $fetch(['interest_ids' => [8]])['squares']);
         DB::table('posts')->update(['state' => 'MA']);

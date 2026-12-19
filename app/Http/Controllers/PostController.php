@@ -961,16 +961,19 @@ public function explorePosts(Request $request)
     $squares = [];
     $popular = [];
     if ($request->boolean('include_squares') && !$start && !$request->filled('keyword')) {
-        $now = now();
-        $squares = (clone $allPostsQuery)->where('is_paid', 1)
-            ->where(function ($query) use ($scope, $now) {
-                $query->where(function ($legacy) use ($now) {
-                    $legacy->whereNull('featured_until')->where('created_at', '>', $now->copy()->subHours(24));
-                })->orWhereIn('id', function ($active) use ($scope, $now) {
-                    $active->select('post_id')->from('featured_placements')
-                        ->where('expires_at', '>', $now)->whereRaw('FIND_IN_SET(?, scopes) > 0', [$scope]);
-                });
-            })->get()->shuffle()->values();
+        // Unfiltered Explore reserves large tiles for engagement ranking.
+        if ($scope !== 'world' || $request->filled('interest_ids')) {
+            $now = now();
+            $squares = (clone $allPostsQuery)->where('is_paid', 1)
+                ->where(function ($query) use ($scope, $now) {
+                    $query->where(function ($legacy) use ($now) {
+                        $legacy->whereNull('featured_until')->where('created_at', '>', $now->copy()->subHours(24));
+                    })->orWhereIn('id', function ($active) use ($scope, $now) {
+                        $active->select('post_id')->from('featured_placements')
+                            ->where('expires_at', '>', $now)->whereRaw('FIND_IN_SET(?, scopes) > 0', [$scope]);
+                    });
+                })->get()->shuffle()->values();
+        }
         $popular = (clone $allPostsQuery)->orderByDesc('likes_count')
             ->orderByDesc('comments_count')->orderByDesc('id')->limit(5)->get();
     }
